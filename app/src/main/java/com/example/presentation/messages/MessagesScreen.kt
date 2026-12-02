@@ -1,0 +1,528 @@
+package com.example.presentation.messages
+
+import android.app.role.RoleManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.text.format.DateUtils
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AddComment
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.domain.model.MessageChannel
+import com.example.domain.model.MessageDeliveryStatus
+import com.example.domain.model.MessageItem
+import com.example.domain.model.MessageThread
+import com.example.ui.theme.AmberSim2
+import com.example.ui.theme.CobaltSignal
+import com.example.ui.theme.CrimsonRecord
+import com.example.ui.theme.EmeraldRegistered
+import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.TealPulse
+
+@Composable
+fun MessagesScreen(
+    onOpenThread: (String) -> Unit,
+    onRequestDefaultSms: (String) -> Unit,
+    viewModel: MessagesViewModel = hiltViewModel()
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var showNewDialog by remember { mutableStateOf(false) }
+
+    Box(modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Spacer(Modifier.height(8.dp))
+
+            OutlinedTextField(
+                value = state.searchQuery,
+                onValueChange = { viewModel.setSearchQuery(it) },
+                placeholder = { Text("Search SMS & SIP messages...") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("messages_search_input")
+            )
+
+            if (!state.isDefaultSmsApp) {
+                Spacer(Modifier.height(8.dp))
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
+                    ),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Set as Default SMS app for Dual-SIM inbox & delivery reports",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
+                            onClick = { onRequestDefaultSms(RoleManager.ROLE_SMS) },
+                            modifier = Modifier.testTag("set_default_sms_btn")
+                        ) { Text("Set Default") }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            if (state.threads.isEmpty()) {
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Icon(Icons.Default.Forum, contentDescription = null, modifier = Modifier.size(48.dp), tint = CobaltSignal)
+                    Spacer(Modifier.height(8.dp))
+                    Text("No messages yet", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Send SMS via SIM 1/SIM 2 or SIP instant messages",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else {
+                LazyColumn(
+                    contentPadding = PaddingValues(bottom = 80.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(state.threads, key = { it.threadAddress }) { thread ->
+                        ThreadCard(
+                            thread = thread,
+                            onClick = { onOpenThread(thread.threadAddress) },
+                            onCopyOtp = { otp -> copyToClipboard(context, otp) }
+                        )
+                    }
+                }
+            }
+        }
+
+        FloatingActionButton(
+            onClick = { showNewDialog = true },
+            containerColor = MaterialTheme.colorScheme.primary,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(16.dp)
+                .testTag("new_message_fab")
+        ) {
+            Icon(Icons.Default.AddComment, contentDescription = "New message")
+        }
+    }
+
+    if (showNewDialog) {
+        var address by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showNewDialog = false },
+            title = { Text("New SMS / SIP Chat") },
+            text = {
+                OutlinedTextField(
+                    value = address,
+                    onValueChange = { address = it },
+                    label = { Text("Phone number or SIP user@domain") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("new_chat_address_input")
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val clean = address.trim()
+                    if (clean.isNotEmpty()) {
+                        showNewDialog = false
+                        onOpenThread(clean)
+                    }
+                }) { Text("Open Chat") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNewDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ThreadCard(
+    thread: MessageThread,
+    onClick: () -> Unit,
+    onCopyOtp: (String) -> Unit
+) {
+    val chColor = when (thread.lastChannel) {
+        MessageChannel.SMS_SIM_1 -> CobaltSignal
+        MessageChannel.SMS_SIM_2 -> AmberSim2
+        MessageChannel.SIP_MESSAGE -> TealPulse
+    }
+
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .testTag("thread_item_${thread.threadAddress}")
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(chColor.copy(alpha = 0.16f))
+                ) {
+                    Text((thread.contactName ?: thread.threadAddress).take(1).uppercase(), fontWeight = FontWeight.Bold, color = chColor)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = thread.contactName ?: thread.threadAddress,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = DateUtils.getRelativeTimeSpanString(thread.lastTimestampMillis).toString(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            color = chColor.copy(alpha = 0.15f),
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = when (thread.lastChannel) {
+                                    MessageChannel.SMS_SIM_1 -> "SIM 1"
+                                    MessageChannel.SMS_SIM_2 -> "SIM 2"
+                                    MessageChannel.SIP_MESSAGE -> "SIP IM"
+                                },
+                                color = chColor,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = thread.lastMessage,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (thread.unreadCount > 0) {
+                            Surface(color = TealPulse, shape = CircleShape) {
+                                Text(
+                                    text = "${thread.unreadCount}",
+                                    color = Color.Black,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            thread.latestOtp?.let { otp ->
+                Spacer(Modifier.height(8.dp))
+                Surface(
+                    color = EmeraldRegistered.copy(alpha = 0.15f),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .clickable { onCopyOtp(otp) }
+                        .testTag("otp_copy_banner_$otp")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = "Copy OTP", tint = EmeraldRegistered, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "Copy OTP: $otp",
+                            fontFamily = JetBrainsMonoFamily,
+                            fontWeight = FontWeight.Bold,
+                            color = EmeraldRegistered,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ChatThreadScreen(
+    address: String,
+    onBack: () -> Unit,
+    viewModel: MessagesViewModel = hiltViewModel()
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val messages by viewModel.observeThread(address).collectAsStateWithLifecycle(initialValue = emptyList())
+    val context = LocalContext.current
+
+    var draft by remember { mutableStateOf("") }
+    var selectedChannel by remember { mutableStateOf(MessageChannel.SMS_SIM_1) }
+    var selectedSipId by remember { mutableStateOf<Long?>(null) }
+
+    LaunchedEffect(address) {
+        viewModel.markThreadRead(address)
+    }
+
+    LaunchedEffect(state.sipAccounts) {
+        if (selectedSipId == null) {
+            selectedSipId = state.sipAccounts.firstOrNull { it.enabled }?.id
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Top Header
+        Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onBack, modifier = Modifier.testTag("chat_back_btn")) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(address, style = MaterialTheme.typography.titleMedium)
+                    Text("Dual-Mode SMS & SIP IM", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+
+        // Messages List
+        LazyColumn(
+            modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+            contentPadding = PaddingValues(vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(messages, key = { it.id }) { msg ->
+                ChatBubble(msg = msg, onCopyOtp = { copyToClipboard(context, it) })
+            }
+        }
+
+        // Reply Channel Selector (SIM 1, SIM 2, Active SIP Accounts)
+        Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(10.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ChannelChip(
+                        label = "SIM 1 SMS",
+                        selected = selectedChannel == MessageChannel.SMS_SIM_1,
+                        accent = CobaltSignal,
+                        onClick = { selectedChannel = MessageChannel.SMS_SIM_1 }
+                    )
+                    ChannelChip(
+                        label = "SIM 2 SMS",
+                        selected = selectedChannel == MessageChannel.SMS_SIM_2,
+                        accent = AmberSim2,
+                        onClick = { selectedChannel = MessageChannel.SMS_SIM_2 }
+                    )
+                    state.sipAccounts.filter { it.enabled }.forEach { sip ->
+                        ChannelChip(
+                            label = "SIP: ${sip.displayName}",
+                            selected = selectedChannel == MessageChannel.SIP_MESSAGE && selectedSipId == sip.id,
+                            accent = TealPulse,
+                            onClick = {
+                                selectedChannel = MessageChannel.SIP_MESSAGE
+                                selectedSipId = sip.id
+                            }
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = { draft = it },
+                        placeholder = { Text("Type message...") },
+                        shape = RoundedCornerShape(22.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("chat_message_input")
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    IconButton(
+                        onClick = {
+                            if (draft.isNotBlank()) {
+                                viewModel.sendMessage(address, null, draft, selectedChannel, selectedSipId)
+                                draft = ""
+                            }
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary)
+                            .testTag("chat_send_btn")
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.Send,
+                            contentDescription = "Send",
+                            tint = MaterialTheme.colorScheme.onPrimary
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChannelChip(label: String, selected: Boolean, accent: Color, onClick: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = if (selected) accent.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant,
+        border = if (selected) androidx.compose.foundation.BorderStroke(1.dp, accent) else null,
+        modifier = Modifier.clickable(onClick = onClick)
+    ) {
+        Text(
+            text = label,
+            color = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+        )
+    }
+}
+
+@Composable
+private fun ChatBubble(msg: MessageItem, onCopyOtp: (String) -> Unit) {
+    val align = if (msg.isOutgoing) Alignment.End else Alignment.Start
+    val bg = if (msg.isOutgoing) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else MaterialTheme.colorScheme.surfaceVariant
+
+    Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = align) {
+        Surface(
+            color = bg,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.widthIn(max = 300.dp)
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Text(msg.body, style = MaterialTheme.typography.bodyLarge)
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = msg.channel.name.replace("SMS_", ""),
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (msg.isOutgoing) {
+                        val tickIcon = when (msg.deliveryStatus) {
+                            MessageDeliveryStatus.SENDING -> Icons.Default.Schedule
+                            MessageDeliveryStatus.SENT -> Icons.Default.Check
+                            MessageDeliveryStatus.DELIVERED -> Icons.Default.DoneAll
+                            MessageDeliveryStatus.FAILED -> Icons.Default.ErrorOutline
+                            MessageDeliveryStatus.RECEIVED -> Icons.Default.Check
+                        }
+                        val tickTint = if (msg.deliveryStatus == MessageDeliveryStatus.FAILED) {
+                            CrimsonRecord
+                        } else if (msg.deliveryStatus == MessageDeliveryStatus.DELIVERED) {
+                            TealPulse
+                        } else MaterialTheme.colorScheme.onSurfaceVariant
+                        Icon(tickIcon, contentDescription = msg.deliveryStatus.name, tint = tickTint, modifier = Modifier.size(14.dp))
+                    }
+                }
+                msg.extractedOtp?.let { otp ->
+                    Spacer(Modifier.height(6.dp))
+                    TextButton(onClick = { onCopyOtp(otp) }, contentPadding = PaddingValues(0.dp)) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Copy OTP $otp", fontFamily = JetBrainsMonoFamily)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun copyToClipboard(context: Context, text: String) {
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+    cm?.setPrimaryClip(ClipData.newPlainText("OTP", text))
+}

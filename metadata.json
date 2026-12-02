@@ -1,0 +1,6 @@
+{
+  "name": "Nihad Caller",
+  "description": "Production Dual-SIM Default Dialer, Multi-Account SIP VoIP Client with Live Balance, Unified SMS/SIP Messaging, Biometric Encrypted Call Recording Vault, Google Drive Backup, and Dual In-App Updater.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

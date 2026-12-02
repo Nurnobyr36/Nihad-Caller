@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">Nihad Caller</string>
+    <string name="in_call_service_label">Nihad Caller In-Call UI</string>
+    <string name="sip_connection_service_label">Nihad Caller VoIP</string>
+    <string name="notification_channel_calls">Incoming &amp; Active Calls</string>
+    <string name="notification_channel_sip">SIP Registration &amp; VoIP</string>
+    <string name="notification_channel_backup">Cloud Backup &amp; Updates</string>
+    <string name="notification_channel_messages">SMS &amp; SIP Messages</string>
+</resources>
