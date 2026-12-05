@@ -32,7 +32,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import javax.inject.Inject
@@ -44,6 +44,11 @@ sealed interface SipCallEvent {
         val accountId: Long,
         val remoteNumber: String,
         val accountLabel: String
+    ) : SipCallEvent
+
+    data class OutgoingRinging(
+        val callId: String,
+        val hasEarlyMedia: Boolean
     ) : SipCallEvent
 
     data class CallConnected(val callId: String) : SipCallEvent
@@ -76,24 +81,81 @@ class SipEngineManager @Inject constructor(
     private val _activeSipCall = MutableStateFlow<ActiveCallState?>(null)
     val activeSipCall: StateFlow<ActiveCallState?> = _activeSipCall.asStateFlow()
 
-    val accountsFlow: Flow<List<SipAccount>> = sipAccountDao.observeAllAccounts().map { entities ->
-        entities.map { entity -> entity.toDomain() }
+    val accountsFlow: Flow<List<SipAccount>> = combine(
+        sipAccountDao.observeAllAccounts(),
+        _liveStatusOverrides,
+        _statusDetails
+    ) { entities, overrides, details ->
+        entities.map { entity -> entity.toDomain(overrides, details) }
     }
 
-    fun initializeAndRegisterAll() {
-        scope.launch {
-            val accounts = sipAccountDao.getAllAccountsOnce()
-            val anyEnabled = accounts.any { it.enabled }
-            if (anyEnabled) {
-                startSipForegroundService("Multi-SIP Keep-Alive Active")
-            }
-            accounts.forEach { entity ->
-                if (entity.enabled) {
-                    val password = secureStorage.getSipPassword(entity.id)
-                    protocolEngine.startAccount(entity.toDomain(), password)
-                } else {
-                    _liveStatusOverrides.value += (entity.id to SipRegistrationStatus.DISABLED)
+    init {
+        registerNetworkChangeReconnect()
+    }
+
+    private fun registerNetworkChangeReconnect() {
+        runCatching {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager ?: return
+            cm.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: android.net.Network) {
+                    scope.launch {
+                        kotlinx.coroutines.delay(1200L)
+                        val accounts = sipAccountDao.getAllAccountsOnce()
+                        if (accounts.any { it.enabled }) {
+                            initializeAndRegisterAll(
+                                allowForegroundService = (_activeSipCall.value != null),
+                                preserveActiveCalls = true
+                            )
+                        }
+                    }
                 }
+            })
+        }
+    }
+
+    fun initializeAndRegisterAll(
+        allowForegroundService: Boolean = true,
+        preserveActiveCalls: Boolean = true,
+        onComplete: (() -> Unit)? = null
+    ) {
+        scope.launch {
+            try {
+                val accounts = sipAccountDao.getAllAccountsOnce()
+                val anyEnabled = accounts.any { it.enabled }
+                val inCall = _activeSipCall.value != null
+                if (anyEnabled && (allowForegroundService || inCall)) {
+                    startSipForegroundService(
+                        statusText = if (inCall) "Active SIP VoIP Call" else "Multi-SIP Keep-Alive Active",
+                        isInCall = inCall
+                    )
+                }
+                accounts.forEach { entity ->
+                    if (entity.enabled) {
+                        val password = secureStorage.getSipPassword(entity.id)
+                        protocolEngine.startAccount(
+                            entity.toDomain(),
+                            password,
+                            preserveActiveCalls = preserveActiveCalls
+                        )
+                    } else {
+                        _liveStatusOverrides.value += (entity.id to SipRegistrationStatus.DISABLED)
+                    }
+                }
+            } finally {
+                onComplete?.invoke()
+            }
+        }
+    }
+
+    fun ensureForegroundServiceIfEnabled() {
+        scope.launch {
+            val anyEnabled = sipAccountDao.getAllAccountsOnce().any { it.enabled }
+            if (anyEnabled) {
+                val inCall = _activeSipCall.value != null
+                startSipForegroundService(
+                    statusText = if (inCall) "Active SIP VoIP Call" else "Multi-SIP Keep-Alive Active",
+                    isInCall = inCall
+                )
             }
         }
     }
@@ -101,8 +163,8 @@ class SipEngineManager @Inject constructor(
     fun registerAccount(account: SipAccount, password: String) {
         scope.launch {
             if (account.enabled) {
-                startSipForegroundService("SIP Connected: ${account.displayName}")
-                protocolEngine.startAccount(account, password)
+                startSipForegroundService("SIP Connected: ${account.displayName}", isInCall = false)
+                protocolEngine.startAccount(account, password, preserveActiveCalls = true)
             } else {
                 protocolEngine.stopAccount(account.id)
                 _liveStatusOverrides.value += (account.id to SipRegistrationStatus.DISABLED)
@@ -183,7 +245,11 @@ class SipEngineManager @Inject constructor(
     }
 
     fun startOutgoingSipCall(account: SipAccount, number: String, contactName: String?): String? {
-        startSipForegroundService("Calling $number via ${account.displayName}")
+        startSipForegroundService("Calling $number via ${account.displayName}", isInCall = true)
+        if (!protocolEngine.hasActiveSession(account.id)) {
+            val pwd = secureStorage.getSipPassword(account.id)
+            protocolEngine.startAccount(account.copy(enabled = true), pwd, preserveActiveCalls = true)
+        }
         val callId = protocolEngine.placeCall(account.id, number) ?: return null
         _activeSipCall.value = ActiveCallState(
             callId = callId,
@@ -233,9 +299,10 @@ class SipEngineManager @Inject constructor(
         return protocolEngine.sendSipMessage(accountId, destination, text)
     }
 
-    private fun startSipForegroundService(statusText: String) {
+    private fun startSipForegroundService(statusText: String, isInCall: Boolean = false) {
         val intent = Intent(context, SipForegroundService::class.java).apply {
             putExtra(SipForegroundService.EXTRA_STATUS, statusText)
+            putExtra(SipForegroundService.EXTRA_IS_IN_CALL, isInCall)
         }
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -264,9 +331,18 @@ class SipEngineManager @Inject constructor(
         remoteSdpIp: String?,
         remoteRtpPort: Int
     ) {
-        val cleanNumber = remoteUri.removePrefix("sip:").substringBefore("@")
+        val cleanNumber = remoteUri
+            .trim()
+            .removePrefix("<")
+            .removeSuffix(">")
+            .replace(Regex("^(sips?|tel):", RegexOption.IGNORE_CASE), "")
+            .substringBefore("@")
+            .substringBefore(";")
+            .trim()
+            .ifBlank { "Unknown Number" }
         scope.launch {
             val accountName = sipAccountDao.getAccountById(accountId)?.displayName ?: "SIP"
+            startSipForegroundService("Incoming call · $accountName", isInCall = true)
             _activeSipCall.value = ActiveCallState(
                 callId = callId,
                 number = cleanNumber,
@@ -282,8 +358,10 @@ class SipEngineManager @Inject constructor(
         }
     }
 
-    override fun onOutgoingCallRinging(callId: String) {
-        // Keep dialing/ringback state
+    override fun onOutgoingCallRinging(callId: String, hasEarlyMedia: Boolean) {
+        scope.launch {
+            _callEvents.emit(SipCallEvent.OutgoingRinging(callId, hasEarlyMedia))
+        }
     }
 
     override fun onCallConnected(callId: String, remoteSdpIp: String, remoteRtpPort: Int) {
@@ -291,12 +369,19 @@ class SipEngineManager @Inject constructor(
             stage = ActiveCallStage.ACTIVE,
             connectedAtMillis = System.currentTimeMillis()
         )
+        startSipForegroundService("Active SIP VoIP Call", isInCall = true)
         scope.launch { _callEvents.emit(SipCallEvent.CallConnected(callId)) }
     }
 
     override fun onCallEnded(callId: String, reason: String) {
         _activeSipCall.value = null
-        scope.launch { _callEvents.emit(SipCallEvent.CallEnded(callId, reason)) }
+        scope.launch {
+            _callEvents.emit(SipCallEvent.CallEnded(callId, reason))
+            val anyEnabled = sipAccountDao.getAllAccountsOnce().any { it.enabled }
+            if (!anyEnabled) {
+                runCatching { context.stopService(Intent(context, SipForegroundService::class.java)) }
+            }
+        }
     }
 
     override fun onIncomingMessage(accountId: Long, fromUri: String, body: String) {
@@ -316,6 +401,13 @@ class SipEngineManager @Inject constructor(
                     isRead = false,
                     extractedOtp = otp
                 )
+            )
+            com.example.service.sms.MessageNotificationHelper.showIncomingMessageNotification(
+                context = context,
+                sender = sender,
+                body = body,
+                channel = MessageChannel.SIP_MESSAGE,
+                otp = otp
             )
         }
     }
@@ -349,9 +441,12 @@ class SipEngineManager @Inject constructor(
         smartCallRecorder.appendSipPcmFrame(callId, mixedPcm16Mono8k)
     }
 
-    private fun SipAccountEntity.toDomain(): SipAccount {
-        val liveStatus = _liveStatusOverrides.value[id] ?: lastRegistrationStatus
-        val detail = _statusDetails.value[id] ?: ""
+    private fun SipAccountEntity.toDomain(
+        overrides: Map<Long, SipRegistrationStatus> = _liveStatusOverrides.value,
+        details: Map<Long, String> = _statusDetails.value
+    ): SipAccount {
+        val liveStatus = overrides[id] ?: lastRegistrationStatus
+        val detail = details[id] ?: ""
         val balanceInfo = lastBalanceText?.let {
             SipBalanceInfo(
                 amountText = it,

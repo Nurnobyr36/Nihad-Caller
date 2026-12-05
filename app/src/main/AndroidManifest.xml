@@ -22,8 +22,6 @@
     <uses-permission android:name="android.permission.SEND_SMS" />
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-permission android:name="android.permission.READ_SMS" />
-    <uses-permission android:name="android.permission.RECEIVE_MMS" />
-    <uses-permission android:name="android.permission.RECEIVE_WAP_PUSH" />
 
     <!-- Audio, Recording & Call Controls -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -39,6 +37,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:name=".NihadCallerApp"
@@ -116,7 +116,6 @@
         <!-- Full-screen In-Call UI Activity (Supports Lock Screen) -->
         <activity
             android:name=".presentation.call.InCallActivity"
-            android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleTask"
             android:showWhenLocked="true"
@@ -151,11 +150,21 @@
             </intent-filter>
         </service>
 
+        <!-- System Default Call Screening Service (pre-ring spam/block) -->
+        <service
+            android:name=".service.telecom.NihadCallScreeningService"
+            android:exported="true"
+            android:permission="android.permission.BIND_SCREENING_SERVICE">
+            <intent-filter>
+                <action android:name="android.telecom.CallScreeningService" />
+            </intent-filter>
+        </service>
+
         <!-- SIP Keep-Alive & Active VoIP Call / Recorder Foreground Service -->
         <service
             android:name=".service.sip.SipForegroundService"
             android:exported="false"
-            android:foregroundServiceType="phoneCall|microphone" />
+            android:foregroundServiceType="dataSync|phoneCall|microphone" />
 
         <!-- Respond Via Message Service (Required for ROLE_SMS) -->
         <service
@@ -206,6 +215,16 @@
         <receiver
             android:name=".service.telecom.CallActionReceiver"
             android:exported="false" />
+
+        <!-- Auto Re-Register AmarIP / SIP Accounts on Device Boot or Update -->
+        <receiver
+            android:name=".service.sip.SipBootAndNetworkReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
     </application>
 

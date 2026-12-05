@@ -1,0 +1,8 @@
+{
+  "versionCode": 117,
+  "versionName": "1.1.7",
+  "apkUrl": "NihadCaller.apk",
+  "sha256": "2fb6f12f69f784639292cb65dff02767a42e46457df3b7901ee8ec9b9b51d155",
+  "releaseNotes": "Nihad Caller v1.1.7:\n- Expandable BigTextStyle notifications for SMS and SIP messages so the full message text can be read directly from the notification slide bar\n- Added direct Copy OTP, Mark Read, and tap-to-open chat actions on message notifications\n- Added one-tap Copy & Paste buttons plus long-press Copy/Paste on the Dialpad number display\n- Added Copy Number option to Call Log rows (long-press or menu), Live Caller ID, Post-Call Summary, and Contacts",
+  "mandatory": false
+}

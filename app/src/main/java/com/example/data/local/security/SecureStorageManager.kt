@@ -101,18 +101,6 @@ class SecureStorageManager @Inject constructor(
         return result
     }
 
-    // --- Google Drive Auth Metadata ---
-
-    fun saveDriveAccount(email: String?, folderId: String?) {
-        encryptedPrefs.edit()
-            .putString(KEY_DRIVE_EMAIL, email)
-            .putString(KEY_DRIVE_FOLDER_ID, folderId)
-            .apply()
-    }
-
-    fun getDriveEmail(): String? = encryptedPrefs.getString(KEY_DRIVE_EMAIL, null)
-    fun getDriveFolderId(): String? = encryptedPrefs.getString(KEY_DRIVE_FOLDER_ID, null)
-
     // --- Vault Audio File Encryption (AES-256-GCM via AndroidKeyStore) ---
 
     private fun getOrCreateVaultSecretKey(forceRecreate: Boolean = false): SecretKey {
@@ -190,16 +178,17 @@ class SecureStorageManager @Inject constructor(
         }
     }
 
-    fun getEncryptedFile(encryptedFileName: String): File {
-        val safeName = File(encryptedFileName).name
-        return File(vaultDir, safeName)
+    fun clearTempExportCacheBlocking() {
+        runCatching {
+            vaultExportCacheDir.listFiles()?.forEach { file ->
+                if (file.isFile) file.delete()
+            }
+        }
     }
 
     companion object {
         private const val VAULT_KEY_ALIAS = "nihad_caller_vault_aes_key"
         private const val KEY_VAULT_PIN_SALT = "vault_pin_salt"
         private const val KEY_VAULT_PIN_HASH = "vault_pin_hash"
-        private const val KEY_DRIVE_EMAIL = "drive_email"
-        private const val KEY_DRIVE_FOLDER_ID = "drive_folder_id"
     }
 }

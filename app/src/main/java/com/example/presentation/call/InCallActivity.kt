@@ -1,7 +1,12 @@
 package com.example.presentation.call
 
+import android.content.Context
+import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
@@ -10,8 +15,10 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,15 +32,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.BluetoothAudio
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.Dialpad
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Hd
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Pause
@@ -68,6 +78,7 @@ import com.example.domain.model.ActiveCallState
 import com.example.domain.model.AppThemeMode
 import com.example.domain.model.AudioRoute
 import com.example.service.telecom.CallStateOrchestrator
+import com.example.ui.theme.AmberSim2
 import com.example.ui.theme.CrimsonRecord
 import com.example.ui.theme.EmeraldRegistered
 import com.example.ui.theme.JetBrainsMonoFamily
@@ -82,17 +93,79 @@ class InCallActivity : ComponentActivity() {
     @Inject lateinit var orchestrator: CallStateOrchestrator
     @Inject lateinit var appPreferences: AppPreferences
 
+    private var proximityWakeLock: PowerManager.WakeLock? = null
+
+    private fun updateProximityLock(shouldLock: Boolean) {
+        runCatching {
+            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+            if (shouldLock) {
+                if (proximityWakeLock == null && pm.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) {
+                    proximityWakeLock = pm.newWakeLock(
+                        PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK,
+                        "NihadCaller:InCallProximity"
+                    )
+                }
+                val wl = proximityWakeLock
+                if (wl != null && !wl.isHeld) {
+                    wl.acquire(2 * 60 * 60 * 1000L) // max 2h safety timeout
+                }
+            } else {
+                releaseProximityLock()
+            }
+        }
+    }
+
+    private fun releaseProximityLock() {
+        runCatching {
+            val wl = proximityWakeLock
+            if (wl != null && wl.isHeld) {
+                wl.release(PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY)
+            }
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        releaseProximityLock()
+    }
+
+    override fun onDestroy() {
+        releaseProximityLock()
+        super.onDestroy()
+    }
+
+    private fun minimizeToDialer() {
+        val intent = Intent(this, com.example.MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        runCatching { startActivity(intent) }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        }
         enableEdgeToEdge()
         setContent {
             val settings by appPreferences.settingsFlow.collectAsStateWithLifecycle(initialValue = null)
             val callState by orchestrator.activeCall.collectAsStateWithLifecycle()
             val recordingNote by orchestrator.recordingStatusNote.collectAsStateWithLifecycle()
 
-            LaunchedEffect(callState) {
-                if (callState == null) {
+            BackHandler(enabled = callState != null) {
+                minimizeToDialer()
+            }
+
+            LaunchedEffect(callState?.stage, callState?.audioRoute) {
+                val active = callState
+                if (active == null) {
+                    releaseProximityLock()
                     finish()
+                } else {
+                    val earCall = active.audioRoute == AudioRoute.EARPIECE &&
+                        (active.stage == ActiveCallStage.ACTIVE || active.stage == ActiveCallStage.DIALING)
+                    updateProximityLock(earCall)
                 }
             }
 
@@ -101,13 +174,21 @@ class InCallActivity : ComponentActivity() {
                     InCallScreen(
                         state = state,
                         recordingStatusNote = recordingNote,
+                        onMinimize = { minimizeToDialer() },
                         onAnswer = { orchestrator.answerCall() },
                         onHangup = { orchestrator.endOrRejectCall() },
+                        onDeclineWithQuickReply = { msg -> orchestrator.declineWithQuickReply(msg) },
                         onToggleMute = { orchestrator.toggleMute() },
                         onToggleSpeaker = { orchestrator.toggleSpeaker() },
+                        onToggleBluetooth = { orchestrator.toggleBluetooth() },
                         onToggleHold = { orchestrator.toggleHold() },
                         onToggleRecord = { orchestrator.toggleRecording() },
-                        onSendDtmf = { orchestrator.sendDtmf(it) }
+                        onReportSpam = { orchestrator.reportCurrentCallerAsSpam() },
+                        onSendDtmf = { orchestrator.sendDtmf(it) },
+                        onAnswerWaiting = { orchestrator.answerWaitingCall() },
+                        onDeclineWaiting = { orchestrator.declineWaitingCall() },
+                        onSwapCalls = { orchestrator.swapCalls() },
+                        onMergeCalls = { orchestrator.mergeCalls() }
                     )
                 }
             }
@@ -119,13 +200,21 @@ class InCallActivity : ComponentActivity() {
 fun InCallScreen(
     state: ActiveCallState,
     recordingStatusNote: String? = null,
+    onMinimize: () -> Unit = {},
     onAnswer: () -> Unit,
     onHangup: () -> Unit,
+    onDeclineWithQuickReply: (String) -> Unit = {},
     onToggleMute: () -> Unit,
     onToggleSpeaker: () -> Unit,
+    onToggleBluetooth: () -> Unit = {},
     onToggleHold: () -> Unit,
     onToggleRecord: () -> Unit,
-    onSendDtmf: (Char) -> Unit
+    onReportSpam: () -> Unit = {},
+    onSendDtmf: (Char) -> Unit,
+    onAnswerWaiting: () -> Unit = {},
+    onDeclineWaiting: () -> Unit = {},
+    onSwapCalls: () -> Unit = {},
+    onMergeCalls: () -> Unit = {}
 ) {
     var showDtmf by remember { mutableStateOf(false) }
     val pulse = rememberInfiniteTransition(label = "call_pulse")
@@ -135,19 +224,27 @@ fun InCallScreen(
         animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
         label = "ring_scale"
     )
+    val callerId = state.callerIdProfile
+    val isSpamCall = callerId?.isSpam == true
+    val isVerifiedCall = callerId?.isVerified == true && !isSpamCall
+
+    val bgColors = when {
+        isSpamCall -> listOf(
+            Color(0xFF28080D),
+            Color(0xFF1A0A12),
+            Color(0xFF07080D)
+        )
+        else -> listOf(
+            Color(0xFF07131F),
+            Color(0xFF0C1D2E),
+            Color(0xFF050A10)
+        )
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        Color(0xFF07131F),
-                        Color(0xFF0C1D2E),
-                        Color(0xFF050A10)
-                    )
-                )
-            )
+            .background(Brush.verticalGradient(bgColors))
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(24.dp)
@@ -160,9 +257,37 @@ fun InCallScreen(
             // Top Status & Badges
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    Surface(
+                        color = Color.White.copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable(onClick = onMinimize)
+                            .testTag("incall_minimize_btn")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.KeyboardArrowDown,
+                                contentDescription = "Minimize call",
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(2.dp))
+                            Text(
+                                text = "Hide",
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+
                     Surface(
                         color = TealPulse.copy(alpha = 0.16f),
                         shape = RoundedCornerShape(50)
@@ -199,40 +324,135 @@ fun InCallScreen(
                             }
                         }
                     }
+
+                    val shieldTint = when {
+                        isSpamCall -> CrimsonRecord
+                        isVerifiedCall -> EmeraldRegistered
+                        else -> Color(0xFF3B82F6)
+                    }
+                    Surface(
+                        color = shieldTint.copy(alpha = 0.18f),
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        Text(
+                            text = when {
+                                isSpamCall -> "SPAM ALERT (${callerId?.spamScore ?: 85}%)"
+                                isVerifiedCall -> "VERIFIED ID ✓"
+                                else -> "CALLER ID"
+                            },
+                            color = shieldTint,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
                 }
 
-                Spacer(Modifier.height(28.dp))
+                Spacer(Modifier.height(22.dp))
 
+                val cleanNumber = state.number.trim().ifBlank { "Unknown Number" }
+                val meaningfulContactName = state.contactName
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() && !it.equals("Unknown", ignoreCase = true) }
+                val meaningfulProfileName = callerId
+                    ?.takeIf { it.isFromContacts || it.isVerified || it.isSpam }
+                    ?.name
+                    ?.trim()
+                    ?.takeIf {
+                        it.isNotBlank() &&
+                            !it.startsWith("Unknown", ignoreCase = true) &&
+                            !it.equals(callerId.operatorOrRegion.trim(), ignoreCase = true)
+                    }
+                val resolvedName = meaningfulContactName ?: meaningfulProfileName
+                val headlineText = resolvedName ?: cleanNumber
+                val avatarText = when {
+                    resolvedName != null -> resolvedName.take(2).uppercase()
+                    cleanNumber.any { it.isDigit() } -> cleanNumber.filter { it.isDigit() }.takeLast(2)
+                    else -> "#"
+                }
+
+                val ringAccent = if (isSpamCall) CrimsonRecord else TealPulse
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(104.dp)
+                        .size(100.dp)
                         .scale(if (state.stage == ActiveCallStage.RINGING_INCOMING) ringScale else 1f)
                         .clip(CircleShape)
-                        .background(TealPulse.copy(alpha = 0.14f))
+                        .background(ringAccent.copy(alpha = 0.16f))
                 ) {
                     Text(
-                        text = (state.contactName ?: state.number).take(2).uppercase(),
+                        text = avatarText,
                         style = MaterialTheme.typography.displaySmall,
-                        color = TealPulse
+                        color = ringAccent
                     )
                 }
 
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(14.dp))
 
                 Text(
-                    text = state.contactName ?: state.number,
+                    text = headlineText,
                     style = MaterialTheme.typography.headlineMedium,
-                    color = Color.White
+                    fontFamily = if (resolvedName == null) JetBrainsMonoFamily else null,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    maxLines = 2
                 )
-                if (state.contactName != null) {
-                    Text(
-                        text = state.number,
-                        fontFamily = JetBrainsMonoFamily,
-                        color = Color(0xFF9FB2C7),
-                        fontSize = 15.sp
-                    )
+                Spacer(Modifier.height(4.dp))
+                val subtitleText = buildString {
+                    if (resolvedName != null && resolvedName != cleanNumber) {
+                        append(cleanNumber)
+                    } else {
+                        append("Unknown Number")
+                    }
+                    val op = callerId?.operatorOrRegion.orEmpty()
+                    if (op.isNotBlank()) append(" · $op")
                 }
+                Text(
+                    text = subtitleText,
+                    fontFamily = JetBrainsMonoFamily,
+                    color = Color(0xFFD8E6F3),
+                    fontSize = 15.sp,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+
+                if (callerId != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Surface(
+                        color = (if (isSpamCall) CrimsonRecord else if (isVerifiedCall) EmeraldRegistered else Color(0xFF3B82F6)).copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text(
+                            text = if (isSpamCall) {
+                                "⚠ ${callerId.category.label} · ${callerId.spamReportsCount} community reports"
+                            } else {
+                                "Caller ID: ${callerId.category.label}"
+                            },
+                            color = if (isSpamCall) CrimsonRecord else if (isVerifiedCall) EmeraldRegistered else Color(0xFF93C5FD),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+
+                if (!state.stickyNote.isNullOrBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Surface(
+                        color = AmberSim2.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, AmberSim2.copy(alpha = 0.5f)),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text(
+                            text = "Note: ${state.stickyNote}",
+                            color = AmberSim2,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+
                 Spacer(Modifier.height(8.dp))
 
                 val statusText = when (state.stage) {
@@ -277,6 +497,88 @@ fun InCallScreen(
                                 color = if (state.isRecording) CrimsonRecord else Color(0xFFE2E8F0),
                                 fontSize = 12.sp
                             )
+                        }
+                    }
+                }
+
+                if (state.hasSecondaryCall && !state.secondaryCallerLabel.isNullOrBlank()) {
+                    Spacer(Modifier.height(10.dp))
+                    Surface(
+                        color = AmberSim2.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, AmberSim2.copy(alpha = 0.55f)),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = state.secondaryCallerLabel,
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (state.isSecondaryRinging) {
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = EmeraldRegistered,
+                                        modifier = Modifier.clickable(onClick = onAnswerWaiting).testTag("incall_answer_waiting_btn")
+                                    ) {
+                                        Text(
+                                            "Hold & Answer",
+                                            color = Color.Black,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = CrimsonRecord,
+                                        modifier = Modifier.clickable(onClick = onDeclineWaiting).testTag("incall_decline_waiting_btn")
+                                    ) {
+                                        Text(
+                                            "Decline",
+                                            color = Color.White,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                } else {
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = TealPulse,
+                                        modifier = Modifier.clickable(onClick = onSwapCalls).testTag("incall_swap_calls_btn")
+                                    ) {
+                                        Text(
+                                            "Swap Calls",
+                                            color = Color.Black,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                    if (state.canMergeCalls) {
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = Color.White.copy(alpha = 0.2f),
+                                            modifier = Modifier.clickable(onClick = onMergeCalls).testTag("incall_merge_calls_btn")
+                                        ) {
+                                            Text(
+                                                "Merge",
+                                                color = Color.White,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -354,6 +656,13 @@ fun InCallScreen(
                                 onClick = onToggleSpeaker
                             )
                             InCallActionTile(
+                                icon = Icons.Default.BluetoothAudio,
+                                label = "Bluetooth",
+                                active = state.audioRoute == AudioRoute.BLUETOOTH,
+                                tag = "incall_bluetooth_btn",
+                                onClick = onToggleBluetooth
+                            )
+                            InCallActionTile(
                                 icon = Icons.Default.Dialpad,
                                 label = "Keypad",
                                 active = showDtmf,
@@ -380,6 +689,44 @@ fun InCallScreen(
                                 tag = "incall_record_btn",
                                 onClick = onToggleRecord
                             )
+                            InCallActionTile(
+                                icon = Icons.Default.CallEnd,
+                                label = if (isSpamCall) "Spam ✓" else "Mark Spam",
+                                active = isSpamCall,
+                                activeTint = CrimsonRecord,
+                                tag = "incall_report_spam_btn",
+                                onClick = onReportSpam
+                            )
+                        }
+                    }
+                }
+
+                if (state.stage == ActiveCallStage.RINGING_INCOMING) {
+                    val quickReplies = listOf(
+                        "ব্যস্ত আছি, পরে কল করছি",
+                        "মিটিংয়ে আছি, SMS করুন",
+                        "রাস্তায় আছি, একটু পর কল করছি"
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        quickReplies.forEach { reply ->
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = TealPulse.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, TealPulse.copy(alpha = 0.45f)),
+                                modifier = Modifier.clickable { onDeclineWithQuickReply(reply) }
+                            ) {
+                                Text(
+                                    text = "💬 $reply",
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                )
+                            }
                         }
                     }
                 }

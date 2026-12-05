@@ -274,8 +274,8 @@ class SmartCallRecorder @Inject constructor(
     }
 
     @Synchronized
-    fun stopAndEncryptToVault() {
-        if (!_isRecording.value) return
+    fun stopAndEncryptToVault(): Boolean {
+        if (!_isRecording.value) return false
         _isRecording.value = false
         val wasVoiceMemo = _isVoiceMemoActive.value
         _isVoiceMemoActive.value = false
@@ -298,7 +298,7 @@ class SmartCallRecorder @Inject constructor(
             sipPcmBuffer = null
             if (rawPcm.isEmpty()) {
                 _recordingStatusNote.value = "No audio captured"
-                return
+                return false
             }
 
             val peaks = synchronized(waveformSamples) { downsamplePeaks(waveformSamples.toList()) }
@@ -331,6 +331,7 @@ class SmartCallRecorder @Inject constructor(
                     _recordingStatusNote.value = "Vault save failed: ${err.localizedMessage ?: "Error"}"
                 }
             }
+            return true
         } else {
             val recorder = simMediaRecorder
             simMediaRecorder = null
@@ -373,9 +374,11 @@ class SmartCallRecorder @Inject constructor(
                         _recordingStatusNote.value = "Vault save failed: ${err.localizedMessage ?: "Error"}"
                     }
                 }
+                return true
             } else {
                 runCatching { tmpFile?.delete() }
                 _recordingStatusNote.value = "Recording too short or blocked by OS"
+                return false
             }
         }
     }

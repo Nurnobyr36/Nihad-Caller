@@ -181,11 +181,16 @@ class VaultViewModel @Inject constructor(
         _isUnlocked.value = true
     }
 
+    fun reportBiometricUnavailable(message: String) {
+        _pinError.value = message
+    }
+
     fun lockVault() {
         stopPlayback()
         if (smartCallRecorder.isVoiceMemoActive.value) {
             stopVoiceMemo()
         }
+        secureStorage.clearTempExportCacheBlocking()
         _isUnlocked.value = false
     }
 
@@ -351,11 +356,13 @@ class VaultViewModel @Inject constructor(
         _playingId.value = null
         _isPlaying.value = false
         _playbackProgress.value = 0f
+        secureStorage.clearTempExportCacheBlocking()
     }
 
     override fun onCleared() {
         stopPlayback()
         memoTimerJob?.cancel()
+        secureStorage.clearTempExportCacheBlocking()
         super.onCleared()
     }
 

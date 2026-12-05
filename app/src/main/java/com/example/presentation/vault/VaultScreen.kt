@@ -6,6 +6,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -117,7 +119,8 @@ fun VaultScreen(
                 if (activity != null) {
                     launchBiometricPrompt(
                         activity = activity,
-                        onSuccess = { viewModel.unlockWithBiometric() }
+                        onSuccess = { viewModel.unlockWithBiometric() },
+                        onUnavailable = { msg -> viewModel.reportBiometricUnavailable(msg) }
                     )
                 }
             }
@@ -219,6 +222,11 @@ fun VaultScreen(
                         color = CrimsonRecord
                     )
                     Spacer(Modifier.width(12.dp))
+                    val smoothAmp by animateFloatAsState(
+                        targetValue = state.liveAmplitude.coerceIn(0.08f, 1f),
+                        animationSpec = tween(durationMillis = 110),
+                        label = "vault_live_amp"
+                    )
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -228,7 +236,7 @@ fun VaultScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth(state.liveAmplitude.coerceIn(0.08f, 1f))
+                                .fillMaxWidth(smoothAmp)
                                 .height(10.dp)
                                 .clip(CircleShape)
                                 .background(Brush.horizontalGradient(listOf(TealPulse, CrimsonRecord)))
@@ -318,7 +326,8 @@ fun VaultScreen(
                         onSeek = { viewModel.seekTo(it) },
                         onEditNotes = { editingRec = rec },
                         onShare = { viewModel.shareRecording(context, rec) },
-                        onDelete = { viewModel.deleteRecording(rec) }
+                        onDelete = { viewModel.deleteRecording(rec) },
+                        modifier = Modifier.animateItem()
                     )
                 }
             }
@@ -326,8 +335,8 @@ fun VaultScreen(
     }
 
     editingRec?.let { rec ->
-        var notes by remember { mutableStateOf(rec.notes) }
-        var tags by remember { mutableStateOf(rec.tags.joinToString(", ")) }
+        var notes by remember(rec.id) { mutableStateOf(rec.notes) }
+        var tags by remember(rec.id) { mutableStateOf(rec.tags.joinToString(", ")) }
         AlertDialog(
             onDismissRequest = { editingRec = null },
             title = { Text("Caller Notes & Tags") },
@@ -455,7 +464,8 @@ private fun VaultRecordingCard(
     onSeek: (Float) -> Unit,
     onEditNotes: () -> Unit,
     onShare: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val dateLabel = remember(recording.timestampMillis) {
         SimpleDateFormat("MMM dd, HH:mm", Locale.getDefault()).format(Date(recording.timestampMillis))
@@ -465,9 +475,10 @@ private fun VaultRecordingCard(
         shape = RoundedCornerShape(20.dp),
         border = BorderStroke(
             1.dp,
-            if (isCurrent) TealPulse.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+            if (isCurrent) TealPulse.copy(alpha = 0.65f) else TealPulse.copy(alpha = 0.25f)
         ),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        modifier = modifier
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
@@ -590,7 +601,8 @@ private fun VaultRecordingCard(
 
 private fun launchBiometricPrompt(
     activity: FragmentActivity,
-    onSuccess: () -> Unit
+    onSuccess: () -> Unit,
+    onUnavailable: (String) -> Unit
 ) {
     val manager = BiometricManager.from(activity)
     val canAuth = manager.canAuthenticate(
@@ -598,7 +610,10 @@ private fun launchBiometricPrompt(
             BiometricManager.Authenticators.BIOMETRIC_WEAK or
             BiometricManager.Authenticators.DEVICE_CREDENTIAL
     )
-    if (canAuth != BiometricManager.BIOMETRIC_SUCCESS) return
+    if (canAuth != BiometricManager.BIOMETRIC_SUCCESS) {
+        onUnavailable("Biometric / device lock unavailable on this device. Please enter your PIN.")
+        return
+    }
 
     val executor = ContextCompat.getMainExecutor(activity)
     val prompt = BiometricPrompt(
@@ -607,6 +622,14 @@ private fun launchBiometricPrompt(
         object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                 onSuccess()
+            }
+
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                if (errorCode != BiometricPrompt.ERROR_USER_CANCELED &&
+                    errorCode != BiometricPrompt.ERROR_NEGATIVE_BUTTON
+                ) {
+                    onUnavailable(errString.toString().ifBlank { "Biometric error. Please use your PIN." })
+                }
             }
         }
     )

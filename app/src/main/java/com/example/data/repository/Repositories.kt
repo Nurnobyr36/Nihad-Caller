@@ -49,6 +49,7 @@ import com.example.service.telecom.DualSimHelper
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -64,14 +65,24 @@ class CallRepository @Inject constructor(
     private val sipAccountDao: SipAccountDao,
     private val dualSimHelper: DualSimHelper,
     private val sipEngineManager: SipEngineManager,
-    private val orchestrator: CallStateOrchestrator
+    private val orchestrator: CallStateOrchestrator,
+    private val callerIdRepository: CallerIdRepository,
+    private val appPreferences: com.example.data.local.prefs.AppPreferences
 ) {
-    val callLogsFlow: Flow<List<CallLogItem>> = callLogDao.observeAllCallLogs().map { list ->
+    val callLogsFlow: Flow<List<CallLogItem>> = kotlinx.coroutines.flow.combine(
+        callLogDao.observeAllCallLogs(),
+        callerIdRepository.directoryFlow
+    ) { list, directory ->
+        val dirMap = directory.associateBy { it.normalizedNumber }
         list.map {
+            val norm = CallerIdRepository.normalizeNumber(it.number)
+            val profile = dirMap[norm]
+                ?: (if (norm.length >= 11) dirMap[norm.takeLast(11)] else null)
+            val resolvedName = it.contactName?.takeIf { n -> n.isNotBlank() } ?: profile?.name
             CallLogItem(
                 id = it.id,
                 number = it.number,
-                contactName = it.contactName,
+                contactName = resolvedName,
                 direction = it.direction,
                 transport = it.transport,
                 simSlotIndex = it.simSlotIndex,
@@ -79,8 +90,9 @@ class CallRepository @Inject constructor(
                 sipAccountId = it.sipAccountId,
                 timestampMillis = it.timestampMillis,
                 durationSeconds = it.durationSeconds,
-                isSpam = it.isSpam,
-                hasRecording = it.hasRecording
+                isSpam = it.isSpam || profile?.isSpam == true,
+                hasRecording = it.hasRecording,
+                callerIdProfile = profile
             )
         }
     }
@@ -150,7 +162,7 @@ class CallRepository @Inject constructor(
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) {
             return@withContext
         }
-        val existing = callLogDao.getAllCallLogsOnce().map { "${it.number}_${it.timestampMillis}" }.toHashSet()
+        val existingLogs = callLogDao.getAllCallLogsOnce()
         val toInsert = mutableListOf<CallLogEntity>()
         runCatching {
             context.contentResolver.query(
@@ -179,7 +191,12 @@ class CallRepository @Inject constructor(
                     val number = if (numIdx >= 0) c.getString(numIdx) else null
                     if (number.isNullOrBlank()) continue
                     val ts = if (dateIdx >= 0) c.getLong(dateIdx) else continue
-                    if (existing.contains("${number}_$ts")) continue
+                    val normNew = canonicalPhoneKey(number)
+                    val alreadyLogged = existingLogs.any { ex ->
+                        kotlin.math.abs(ex.timestampMillis - ts) <= 20_000L &&
+                            canonicalPhoneKey(ex.number) == normNew
+                    }
+                    if (alreadyLogged) continue
                     val type = if (typeIdx >= 0) c.getInt(typeIdx) else CallLog.Calls.INCOMING_TYPE
                     val direction = when (type) {
                         CallLog.Calls.INCOMING_TYPE -> CallDirection.INCOMING
@@ -190,7 +207,7 @@ class CallRepository @Inject constructor(
                         else -> CallDirection.INCOMING
                     }
                     val accId = if (accIdx >= 0) c.getString(accIdx).orEmpty() else ""
-                    val isSim2 = accId.contains("1")
+                    val isSim2 = dualSimHelper.isSlotTwoAccountId(accId)
                     toInsert.add(
                         CallLogEntity(
                             number = number,
@@ -207,6 +224,15 @@ class CallRepository @Inject constructor(
             }
         }
         if (toInsert.isNotEmpty()) callLogDao.insertAll(toInsert)
+    }
+
+    private fun canonicalPhoneKey(raw: String): String {
+        val norm = CallerIdRepository.normalizeNumber(raw)
+        return when {
+            norm.startsWith("8801") && norm.length == 13 -> "0${norm.drop(3)}"
+            norm.length > 11 -> norm.takeLast(11)
+            else -> norm
+        }
     }
 
     suspend fun placeSmartCall(
@@ -228,6 +254,12 @@ class CallRepository @Inject constructor(
         return if (effectiveTransport == CallTransport.SIP && effectiveSipId != null) {
             val entity = sipAccountDao.getAccountById(effectiveSipId)
             if (entity != null) {
+                val settings = appPreferences.settingsFlow.firstOrNull()
+                val dialTarget = if (settings?.amarIpAutoPrefix880 == true && clean.startsWith("01") && clean.length == 11) {
+                    "88$clean"
+                } else {
+                    clean
+                }
                 val acc = SipAccount(
                     id = entity.id,
                     displayName = entity.displayName,
@@ -237,7 +269,7 @@ class CallRepository @Inject constructor(
                     transport = entity.transport,
                     enabled = entity.enabled
                 )
-                val callId = sipEngineManager.startOutgoingSipCall(acc, clean, contactName)
+                val callId = sipEngineManager.startOutgoingSipCall(acc, dialTarget, contactName)
                 if (callId != null) {
                     orchestrator.syncFromSipState()
                     orchestrator.launchInCallActivity()
@@ -397,26 +429,38 @@ class MessagingRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val messageDao: MessageDao,
     private val dualSimHelper: DualSimHelper,
-    private val sipEngineManager: SipEngineManager
+    private val sipEngineManager: SipEngineManager,
+    private val callerIdRepository: CallerIdRepository
 ) {
-    val threadsFlow: Flow<List<MessageThread>> = messageDao.observeAllMessages().map { all ->
-        all.groupBy { it.threadAddress }.map { (addr, msgs) ->
+    val threadsFlow: Flow<List<MessageThread>> = kotlinx.coroutines.flow.combine(
+        messageDao.observeAllMessages(),
+        callerIdRepository.directoryFlow
+    ) { all, directory ->
+        val dirMap = directory.associateBy { it.normalizedNumber }
+        all.groupBy { threadGroupKey(it.threadAddress) }.map { (groupKey, msgs) ->
             val sorted = msgs.sortedByDescending { it.timestampMillis }
             val latest = sorted.first()
+            val displayAddr = latest.threadAddress
+            val norm = CallerIdRepository.normalizeNumber(groupKey)
+            val profile = dirMap[norm]
+                ?: (if (norm.length >= 11) dirMap[norm.takeLast(11)] else null)
+            val resolvedName = sorted.firstNotNullOfOrNull { it.contactName?.takeIf { n -> n.isNotBlank() } }
+                ?: profile?.name
             MessageThread(
-                threadAddress = addr,
-                contactName = sorted.firstNotNullOfOrNull { it.contactName },
+                threadAddress = displayAddr,
+                contactName = resolvedName,
                 lastMessage = latest.body,
                 lastTimestampMillis = latest.timestampMillis,
                 lastChannel = latest.channel,
                 unreadCount = msgs.count { !it.isRead && !it.isOutgoing },
-                latestOtp = sorted.firstOrNull { it.extractedOtp != null }?.extractedOtp
+                latestOtp = sorted.firstOrNull { it.extractedOtp != null }?.extractedOtp,
+                callerIdProfile = profile
             )
         }.sortedByDescending { it.lastTimestampMillis }
     }
 
     fun observeThread(address: String): Flow<List<MessageItem>> =
-        messageDao.observeThreadMessages(address).map { list ->
+        messageDao.observeThreadMessagesByVariants(addressVariants(address)).map { list ->
             list.map {
                 MessageItem(
                     id = it.id,
@@ -434,14 +478,56 @@ class MessagingRepository @Inject constructor(
             }
         }
 
-    suspend fun markThreadRead(address: String) = messageDao.markThreadRead(address)
+    suspend fun markThreadRead(address: String) = messageDao.markThreadReadVariants(addressVariants(address))
+
+    suspend fun deleteThread(address: String) = messageDao.deleteThreadVariants(addressVariants(address))
+
+    suspend fun cleanupOldOtps(olderThanHours: Long = 24L): Int {
+        val cutoff = System.currentTimeMillis() - olderThanHours * 3_600_000L
+        return messageDao.deleteOldOtpMessages(cutoff)
+    }
+
+    private fun threadGroupKey(rawAddress: String): String {
+        val trimmed = rawAddress.trim()
+        val digitsOnly = trimmed.filter { it.isDigit() }
+        if (digitsOnly.length < 7 || trimmed.any { it.isLetter() && !trimmed.startsWith("sip:", true) }) {
+            return trimmed
+        }
+        val norm = CallerIdRepository.normalizeNumber(trimmed)
+        return when {
+            norm.startsWith("8801") && norm.length == 13 -> "0${norm.drop(3)}"
+            norm.isNotEmpty() -> norm
+            else -> trimmed
+        }
+    }
+
+    private fun addressVariants(address: String): List<String> {
+        val trimmed = address.trim()
+        val norm = CallerIdRepository.normalizeNumber(trimmed)
+        val set = linkedSetOf(trimmed)
+        if (norm.isNotEmpty()) {
+            set.add(norm)
+            set.add("+$norm")
+            if (norm.startsWith("01") && norm.length == 11) {
+                set.add("88$norm")
+                set.add("+88$norm")
+            } else if (norm.startsWith("8801") && norm.length == 13) {
+                val local = "0${norm.drop(3)}"
+                set.add(local)
+                set.add("88$local")
+                set.add("+88$local")
+            }
+        }
+        return set.toList()
+    }
 
     suspend fun sendMessage(
         address: String,
         contactName: String?,
         body: String,
         channel: MessageChannel,
-        sipAccountId: Long?
+        sipAccountId: Long?,
+        allowComposerFallback: Boolean = true
     ) {
         val cleanBody = body.trim()
         val cleanAddr = address.trim()
@@ -472,7 +558,22 @@ class MessagingRepository @Inject constructor(
             val subId = dualSimHelper.simSlots.value.firstOrNull { it.slotIndex == slotIndex }?.subscriptionId ?: -1
             val hasSmsPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
             if (!hasSmsPerm) {
-                messageDao.updateDeliveryStatus(msgId, MessageDeliveryStatus.FAILED)
+                if (allowComposerFallback) {
+                    val launched = runCatching {
+                        val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${Uri.encode(cleanAddr)}")).apply {
+                            putExtra("sms_body", cleanBody)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(intent)
+                        true
+                    }.getOrDefault(false)
+                    messageDao.updateDeliveryStatus(
+                        msgId,
+                        if (launched) MessageDeliveryStatus.SENT else MessageDeliveryStatus.FAILED
+                    )
+                } else {
+                    messageDao.updateDeliveryStatus(msgId, MessageDeliveryStatus.FAILED)
+                }
                 return
             }
 
@@ -504,7 +605,23 @@ class MessagingRepository @Inject constructor(
                     },
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
                 )
-                smsMgr?.sendTextMessage(cleanAddr, null, cleanBody, sentIntent, deliveredIntent)
+                val parts = smsMgr?.divideMessage(cleanBody) ?: arrayListOf(cleanBody)
+                if (parts.size > 1) {
+                    val sentIntents = ArrayList<PendingIntent?>(parts.size)
+                    val deliveredIntents = ArrayList<PendingIntent?>(parts.size)
+                    for (i in parts.indices) {
+                        if (i == parts.lastIndex) {
+                            sentIntents.add(sentIntent)
+                            deliveredIntents.add(deliveredIntent)
+                        } else {
+                            sentIntents.add(null)
+                            deliveredIntents.add(null)
+                        }
+                    }
+                    smsMgr?.sendMultipartTextMessage(cleanAddr, null, parts, sentIntents, deliveredIntents)
+                } else {
+                    smsMgr?.sendTextMessage(cleanAddr, null, cleanBody, sentIntent, deliveredIntent)
+                }
             }.onFailure {
                 messageDao.updateDeliveryStatus(msgId, MessageDeliveryStatus.FAILED)
             }
@@ -541,13 +658,14 @@ class MessagingRepository @Inject constructor(
                     val type = if (typeIdx >= 0) c.getInt(typeIdx) else Telephony.Sms.MESSAGE_TYPE_INBOX
                     val sub = if (subIdx >= 0) c.getInt(subIdx) else -1
                     val isOut = type == Telephony.Sms.MESSAGE_TYPE_SENT
+                    val isSim2 = dualSimHelper.isSlotTwo(sub)
                     toInsert.add(
                         MessageEntity(
                             threadAddress = addr,
                             contactName = null,
                             body = body,
                             isOutgoing = isOut,
-                            channel = if (sub % 2 == 1) MessageChannel.SMS_SIM_2 else MessageChannel.SMS_SIM_1,
+                            channel = if (isSim2) MessageChannel.SMS_SIM_2 else MessageChannel.SMS_SIM_1,
                             timestampMillis = ts,
                             deliveryStatus = if (isOut) MessageDeliveryStatus.DELIVERED else MessageDeliveryStatus.RECEIVED,
                             isRead = true,

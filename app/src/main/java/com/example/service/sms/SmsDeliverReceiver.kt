@@ -13,6 +13,7 @@ import com.example.data.local.entity.MessageEntity
 import com.example.domain.model.MessageChannel
 import com.example.domain.model.MessageDeliveryStatus
 import com.example.service.sip.SipEngineManager
+import com.example.service.telecom.DualSimHelper
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +24,7 @@ import javax.inject.Inject
 class SmsDeliverReceiver : BroadcastReceiver() {
 
     @Inject lateinit var messageDao: MessageDao
+    @Inject lateinit var dualSimHelper: DualSimHelper
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Telephony.Sms.Intents.SMS_DELIVER_ACTION) return
@@ -32,7 +34,7 @@ class SmsDeliverReceiver : BroadcastReceiver() {
         val sender = messages.first().originatingAddress ?: "Unknown"
         val body = messages.joinToString("") { it.messageBody ?: "" }
         val subId = intent.getIntExtra("subscription", -1)
-        val channel = if (subId % 2 == 1) MessageChannel.SMS_SIM_2 else MessageChannel.SMS_SIM_1
+        val channel = if (dualSimHelper.isSlotTwo(subId)) MessageChannel.SMS_SIM_2 else MessageChannel.SMS_SIM_1
         val otp = SipEngineManager.extractOtp(body)
 
         val pendingResult = goAsync()
@@ -51,14 +53,13 @@ class SmsDeliverReceiver : BroadcastReceiver() {
                         extractedOtp = otp
                     )
                 )
-                val notif = NotificationCompat.Builder(context, NihadCallerApp.CHANNEL_MESSAGES)
-                    .setSmallIcon(R.mipmap.ic_launcher)
-                    .setContentTitle(sender)
-                    .setContentText(body)
-                    .setAutoCancel(true)
-                    .build()
-                context.getSystemService(NotificationManager::class.java)
-                    ?.notify(sender.hashCode(), notif)
+                MessageNotificationHelper.showIncomingMessageNotification(
+                    context = context,
+                    sender = sender,
+                    body = body,
+                    channel = channel,
+                    otp = otp
+                )
             } finally {
                 pendingResult.finish()
             }

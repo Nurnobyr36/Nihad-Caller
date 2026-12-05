@@ -20,25 +20,43 @@ class SipForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val status = intent?.getStringExtra(EXTRA_STATUS) ?: "SIP VoIP & Call Recorder Ready"
+        val isInCall = intent?.getBooleanExtra(EXTRA_IS_IN_CALL, false) ?: false
         val notification = buildNotification(status)
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val hasMic = ContextCompat.checkSelfPermission(
-                    this,
-                    Manifest.permission.RECORD_AUDIO
-                ) == PackageManager.PERMISSION_GRANTED
-                val fgsType = if (hasMic) {
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                val fgsType = if (isInCall) {
+                    val hasMic = ContextCompat.checkSelfPermission(
+                        this,
+                        Manifest.permission.RECORD_AUDIO
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (hasMic) {
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                    } else {
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
+                    }
                 } else {
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
                 }
                 startForeground(NOTIFICATION_ID, notification, fgsType)
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
-        }.onFailure { err ->
-            Log.w(TAG, "Unable to enter foreground safely: ${err.message}")
-            stopSelf()
+        }.onFailure { primaryErr ->
+            Log.w(TAG, "Primary startForeground failed (${primaryErr.message}), trying dataSync fallback")
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    startForeground(
+                        NOTIFICATION_ID,
+                        notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                    )
+                } else {
+                    startForeground(NOTIFICATION_ID, notification)
+                }
+            }.onFailure { err ->
+                Log.w(TAG, "Unable to enter foreground safely: ${err.message}")
+                stopSelf()
+            }
         }
         return START_STICKY
     }
@@ -65,6 +83,7 @@ class SipForegroundService : Service() {
     companion object {
         private const val TAG = "SipForegroundService"
         const val EXTRA_STATUS = "extra_sip_status"
+        const val EXTRA_IS_IN_CALL = "extra_sip_is_in_call"
         const val NOTIFICATION_ID = 4102
     }
 }

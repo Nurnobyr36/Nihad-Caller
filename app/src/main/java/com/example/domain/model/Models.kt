@@ -11,6 +11,19 @@ enum class AppThemeMode {
 }
 
 @Serializable
+enum class AppLanguage {
+    EN,
+    BN
+}
+
+enum class SmsCategoryFilter(val label: String) {
+    ALL("All"),
+    PERSONAL("Personal"),
+    OTP("OTP"),
+    PROMO("Promo")
+}
+
+@Serializable
 enum class CallDirection {
     INCOMING,
     OUTGOING,
@@ -66,14 +79,6 @@ enum class RecordingRule {
     MANUAL_ONLY
 }
 
-@Serializable
-enum class BackupFrequency {
-    OFF,
-    DAILY,
-    WEEKLY,
-    WIFI_ONLY
-}
-
 enum class AudioRoute {
     EARPIECE,
     SPEAKER,
@@ -124,6 +129,32 @@ data class RoutingRule(
     val enabled: Boolean = true
 )
 
+@Serializable
+enum class CallerIdCategory(val label: String) {
+    VERIFIED("Verified"),
+    PERSONAL("Personal"),
+    BUSINESS("Business"),
+    DELIVERY("Courier / Delivery"),
+    BANK_FINANCE("Bank / MFS"),
+    TELEMARKETING("Telemarketer"),
+    SCAM_FRAUD("Scam / Fraud"),
+    SPAM("Spam")
+}
+
+data class CallerIdProfile(
+    val normalizedNumber: String,
+    val displayNumber: String,
+    val name: String,
+    val category: CallerIdCategory = CallerIdCategory.PERSONAL,
+    val operatorOrRegion: String = "",
+    val spamScore: Int = 0, // 0..100
+    val spamReportsCount: Int = 0,
+    val isSpam: Boolean = false,
+    val isVerified: Boolean = false,
+    val isFromContacts: Boolean = false,
+    val updatedAtMillis: Long = System.currentTimeMillis()
+)
+
 data class CallLogItem(
     val id: Long = 0L,
     val number: String,
@@ -136,7 +167,8 @@ data class CallLogItem(
     val timestampMillis: Long,
     val durationSeconds: Long,
     val isSpam: Boolean = false,
-    val hasRecording: Boolean = false
+    val hasRecording: Boolean = false,
+    val callerIdProfile: CallerIdProfile? = null
 )
 
 data class ContactItem(
@@ -184,7 +216,26 @@ data class MessageThread(
     val lastTimestampMillis: Long,
     val lastChannel: MessageChannel,
     val unreadCount: Int,
-    val latestOtp: String?
+    val latestOtp: String?,
+    val callerIdProfile: CallerIdProfile? = null
+)
+
+enum class CallLogFilter(val label: String) {
+    ALL("All"),
+    MISSED("Missed"),
+    SIP("AmarIP / SIP"),
+    SPAM("Spam"),
+    RECORDED("Recorded")
+}
+
+data class PostCallSummary(
+    val number: String,
+    val contactName: String?,
+    val durationSeconds: Long,
+    val direction: CallDirection,
+    val transport: CallTransport,
+    val routeLabel: String,
+    val callerIdProfile: CallerIdProfile? = null
 )
 
 data class VaultRecording(
@@ -228,7 +279,15 @@ data class ActiveCallState(
     val isHdVoice: Boolean = true,
     val audioRoute: AudioRoute = AudioRoute.EARPIECE,
     val connectedAtMillis: Long? = null,
-    val elapsedSeconds: Long = 0L
+    val startedAtMillis: Long = System.currentTimeMillis(),
+    val elapsedSeconds: Long = 0L,
+    val callerIdProfile: CallerIdProfile? = null,
+    val stickyNote: String? = null,
+    val isFakeCall: Boolean = false,
+    val hasSecondaryCall: Boolean = false,
+    val secondaryCallerLabel: String? = null,
+    val isSecondaryRinging: Boolean = false,
+    val canMergeCalls: Boolean = false
 )
 
 data class BackupProgressState(
@@ -256,7 +315,6 @@ sealed interface UpdateCheckState {
     data object Idle : UpdateCheckState
     data object Checking : UpdateCheckState
     data object UpToDate : UpdateCheckState
-    data class PlayUpdateAvailable(val availableVersionCode: Int, val isFlexible: Boolean) : UpdateCheckState
     data class RemoteUpdateAvailable(val manifest: RemoteUpdateManifest) : UpdateCheckState
     data class Downloading(val progressPercent: Int, val title: String) : UpdateCheckState
     data class ReadyToInstall(val fileName: String, val verifiedSha256: Boolean) : UpdateCheckState

@@ -100,3 +100,17 @@ data class SpeedDialEntity(
     val preferredTransport: CallTransport = CallTransport.SIM_1,
     val preferredSipAccountId: Long? = null
 )
+
+@Entity(tableName = "caller_id_directory")
+data class CallerIdEntity(
+    @PrimaryKey val normalizedNumber: String,
+    val displayNumber: String,
+    val name: String,
+    val category: String,
+    val operatorOrRegion: String = "",
+    val spamScore: Int = 0,
+    val spamReportsCount: Int = 0,
+    val isSpam: Boolean = false,
+    val isVerified: Boolean = false,
+    val updatedAtMillis: Long = System.currentTimeMillis()
+)

@@ -18,8 +18,8 @@ android {
     applicationId = "com.aistudio.nihadcaller.xkmqzp"
     minSdk = 24
     targetSdk = 36
-    versionCode = 102
-    versionName = "1.0.2"
+    versionCode = 117
+    versionName = "1.1.7"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -119,15 +119,15 @@ dependencies {
   annotationProcessor("org.jetbrains.kotlin:kotlin-metadata-jvm:2.4.21")
   ksp("org.jetbrains.kotlin:kotlin-metadata-jvm:2.4.21")
 
-  // WorkManager, Biometric, Security Crypto, Drive Auth & Play In-App Updates
+  // WorkManager, Biometric, Security Crypto
   implementation(libs.androidx.work.runtime.ktx)
   implementation(libs.androidx.biometric)
   implementation(libs.androidx.security.crypto)
-  implementation(libs.androidx.credentials)
-  implementation(libs.androidx.credentials.play.services)
-  implementation(libs.googleid)
-  implementation(libs.play.services.auth)
-  implementation(libs.play.app.update.ktx)
+  // implementation(libs.androidx.credentials)
+  // implementation(libs.androidx.credentials.play.services)
+  // implementation(libs.googleid)
+  // implementation(libs.play.services.auth)
+  // implementation(libs.play.app.update.ktx)
 
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)

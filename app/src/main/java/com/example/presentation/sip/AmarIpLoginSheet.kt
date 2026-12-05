@@ -97,11 +97,11 @@ fun AmarIpSipLoginDialog(
     var username by remember { mutableStateOf(existingAccount?.username ?: "") }
     var password by remember { mutableStateOf(initialPassword) }
     var passwordVisible by remember { mutableStateOf(false) }
-    var showAdvanced by remember { mutableStateOf(false) }
     var domain by remember { mutableStateOf(existingAccount?.domain ?: AMARIP_DEFAULT_HOST) }
     var port by remember { mutableStateOf((existingAccount?.port ?: 5060).toString()) }
     var transport by remember { mutableStateOf(existingAccount?.transport ?: SipTransport.UDP) }
     var balanceUrl by remember { mutableStateOf(existingAccount?.balanceApiUrl ?: "") }
+    var showAdvanced by remember { mutableStateOf(false) }
     var setAsDefault by remember { mutableStateOf(true) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
@@ -146,24 +146,50 @@ fun AmarIpSipLoginDialog(
                     border = BorderStroke(1.dp, TealPulse.copy(alpha = 0.3f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                "Web Portal login & SIP Account can have separate IDs. Check your SIP Server IP, Username & Password in the portal:",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = onOpenWebPortal,
+                                modifier = Modifier.testTag("amarip_open_portal_btn")
+                            ) {
+                                Icon(Icons.Default.Language, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Portal")
+                            }
+                        }
+                    }
+                }
+
+                if (existingAccount != null && existingAccount.statusDetail.isNotBlank()) {
+                    val isFailed = existingAccount.registrationStatus == com.example.domain.model.SipRegistrationStatus.FAILED
+                    val isReg = existingAccount.registrationStatus == com.example.domain.model.SipRegistrationStatus.REGISTERED
+                    val statusTint = when {
+                        isReg -> EmeraldRegistered
+                        isFailed -> MaterialTheme.colorScheme.error
+                        else -> TealPulse
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = statusTint.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, statusTint.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            "Need to sign in or check panel details?",
+                            text = "${existingAccount.registrationStatus.name}: ${existingAccount.statusDetail}",
+                            color = statusTint,
                             style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.weight(1f)
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
                         )
-                        TextButton(
-                            onClick = onOpenWebPortal,
-                            modifier = Modifier.testTag("amarip_open_portal_btn")
-                        ) {
-                            Icon(Icons.Default.Language, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Web Portal")
-                        }
                     }
                 }
 
@@ -173,7 +199,7 @@ fun AmarIpSipLoginDialog(
                         username = it
                         errorMsg = null
                     },
-                    label = { Text("AmarIP Username / SIP ID") },
+                    label = { Text("SIP Username / User ID") },
                     leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
@@ -188,7 +214,7 @@ fun AmarIpSipLoginDialog(
                         password = it
                         errorMsg = null
                     },
-                    label = { Text("SIP / Panel Password") },
+                    label = { Text("SIP Password") },
                     leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
                     trailingIcon = {
                         IconButton(onClick = { passwordVisible = !passwordVisible }) {
@@ -206,6 +232,56 @@ fun AmarIpSipLoginDialog(
                         .testTag("amarip_password_input")
                 )
 
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = domain,
+                        onValueChange = {
+                            domain = it
+                            errorMsg = null
+                        },
+                        label = { Text("SIP Server / IP") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1.7f)
+                    )
+                    OutlinedTextField(
+                        value = port,
+                        onValueChange = { port = it },
+                        label = { Text("Port") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(
+                        selected = domain.equals("amarip.net", ignoreCase = true),
+                        onClick = { domain = "amarip.net" },
+                        label = { Text("amarip.net") }
+                    )
+                    FilterChip(
+                        selected = domain.equals("sip.amarip.net", ignoreCase = true),
+                        onClick = { domain = "sip.amarip.net" },
+                        label = { Text("sip.amarip.net") }
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SipTransport.entries.forEach { t ->
+                        FilterChip(
+                            selected = transport == t,
+                            onClick = {
+                                transport = t
+                                if (t == SipTransport.TLS && port == "5060") port = "5061"
+                                else if (t != SipTransport.TLS && port == "5061") port = "5060"
+                            },
+                            label = { Text(t.name) }
+                        )
+                    }
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -219,7 +295,7 @@ fun AmarIpSipLoginDialog(
                     onClick = { showAdvanced = !showAdvanced },
                     modifier = Modifier.align(Alignment.Start)
                 ) {
-                    Text(if (showAdvanced) "Hide Server Settings" else "Server / Port / Transport Settings")
+                    Text(if (showAdvanced) "Hide Label & Balance URL" else "Account Label & Balance API URL")
                 }
 
                 if (showAdvanced) {
@@ -231,38 +307,6 @@ fun AmarIpSipLoginDialog(
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = domain,
-                            onValueChange = { domain = it },
-                            label = { Text("SIP Server / Domain") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.weight(1.7f)
-                        )
-                        OutlinedTextField(
-                            value = port,
-                            onValueChange = { port = it },
-                            label = { Text("Port") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        SipTransport.entries.forEach { t ->
-                            FilterChip(
-                                selected = transport == t,
-                                onClick = {
-                                    transport = t
-                                    if (t == SipTransport.TLS && port == "5060") port = "5061"
-                                    else if (t != SipTransport.TLS && port == "5061") port = "5060"
-                                },
-                                label = { Text(t.name) }
-                            )
-                        }
-                    }
                     OutlinedTextField(
                         value = balanceUrl,
                         onValueChange = { balanceUrl = it },
@@ -282,15 +326,21 @@ fun AmarIpSipLoginDialog(
             Button(
                 onClick = {
                     val user = username.trim()
-                    val host = domain.trim().ifEmpty { AMARIP_DEFAULT_HOST }
+                    val cleanHost = domain.trim()
+                        .removePrefix("https://")
+                        .removePrefix("http://")
+                        .removePrefix("sip:")
+                        .substringBefore("/")
+                        .substringBefore(":")
+                        .ifEmpty { AMARIP_DEFAULT_HOST }
                     if (user.isEmpty() || password.isEmpty()) {
-                        errorMsg = "Enter both Username and Password"
+                        errorMsg = "Enter both SIP Username and Password"
                     } else {
                         onLoginAndConnect(
                             displayName.trim().ifEmpty { "AmarIP" },
                             user,
                             password,
-                            host,
+                            cleanHost,
                             port.toIntOrNull() ?: 5060,
                             transport,
                             balanceUrl.trim(),
@@ -370,7 +420,9 @@ fun AmarIpWebPortalDialog(
                             settings.allowFileAccess = false
                             settings.allowContentAccess = false
                             settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                            CookieManager.getInstance().setAcceptCookie(true)
+                            val cm = CookieManager.getInstance()
+                            cm.setAcceptCookie(true)
+                            cm.setAcceptThirdPartyCookies(this, true)
                             webViewClient = object : WebViewClient() {
                                 override fun shouldOverrideUrlLoading(
                                     view: WebView?,
@@ -397,10 +449,17 @@ fun AmarIpWebPortalDialog(
                         .fillMaxWidth()
                 )
 
+                Text(
+                    text = "Tip: Find your SIP Server IP, Username & Password inside the portal, then tap Connect SIP below.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                )
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(12.dp),
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     OutlinedButton(

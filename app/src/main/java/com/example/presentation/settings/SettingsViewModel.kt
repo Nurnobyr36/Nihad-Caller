@@ -3,15 +3,15 @@ package com.example.presentation.settings
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.work.WorkManager
 import com.example.data.local.prefs.AppPreferences
 import com.example.data.local.prefs.UserSettings
 import com.example.data.remote.GoogleDriveBackupService
 import com.example.data.repository.SipRepository
+import com.example.domain.model.AppLanguage
 import com.example.domain.model.AppThemeMode
-import com.example.domain.model.BackupFrequency
 import com.example.domain.model.BackupProgressState
 import com.example.domain.model.CallTransport
 import com.example.domain.model.RecordingRule
@@ -20,7 +20,7 @@ import com.example.domain.model.RoutingRule
 import com.example.domain.model.SipAccount
 import com.example.domain.model.SipTransport
 import com.example.domain.model.UpdateCheckState
-import com.example.service.backup.GoogleDriveBackupWorker
+import com.example.service.telecom.CallStateOrchestrator
 import com.example.service.telecom.DualSimHelper
 import com.example.service.updater.AppUpdaterManager
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -47,9 +48,9 @@ class SettingsViewModel @Inject constructor(
     private val appPreferences: AppPreferences,
     private val sipRepository: SipRepository,
     private val driveBackupService: GoogleDriveBackupService,
-    private val workManager: WorkManager,
     private val updaterManager: AppUpdaterManager,
-    private val dualSimHelper: DualSimHelper
+    private val dualSimHelper: DualSimHelper,
+    private val callStateOrchestrator: CallStateOrchestrator
 ) : ViewModel() {
 
     private val _rolesTick = MutableStateFlow(0)
@@ -90,12 +91,60 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { appPreferences.setThemeMode(mode) }
     }
 
+    fun setAppLanguage(language: AppLanguage) {
+        viewModelScope.launch { appPreferences.setAppLanguage(language) }
+    }
+
     fun setRecordingConfig(enabled: Boolean, rule: RecordingRule) {
         viewModelScope.launch { appPreferences.setAutoRecord(enabled, rule) }
     }
 
     fun setBiometricVault(enabled: Boolean) {
         viewModelScope.launch { appPreferences.setBiometricVaultEnabled(enabled) }
+    }
+
+    fun setAutoBlockSpam(enabled: Boolean) {
+        viewModelScope.launch { appPreferences.setAutoBlockSpamEnabled(enabled) }
+    }
+
+    fun setBlockUnknownPrivateCalls(enabled: Boolean) {
+        viewModelScope.launch { appPreferences.setBlockUnknownPrivateCalls(enabled) }
+    }
+
+    fun setBlockedPrefixesCsv(csv: String) {
+        viewModelScope.launch { appPreferences.setBlockedPrefixesCsv(csv) }
+    }
+
+    fun setDndConfig(enabled: Boolean, startHour: Int, endHour: Int) {
+        viewModelScope.launch { appPreferences.setDndConfig(enabled, startHour, endHour) }
+    }
+
+    fun setFlipToSilenceEnabled(enabled: Boolean) {
+        viewModelScope.launch { appPreferences.setFlipToSilenceEnabled(enabled) }
+    }
+
+    fun setCallerNameAnnouncer(enabled: Boolean) {
+        viewModelScope.launch { appPreferences.setCallerNameAnnouncerEnabled(enabled) }
+    }
+
+    fun setFlashOnCall(enabled: Boolean) {
+        viewModelScope.launch { appPreferences.setFlashOnCallEnabled(enabled) }
+    }
+
+    fun setAutoReplyBusy(enabled: Boolean, message: String? = null) {
+        viewModelScope.launch { appPreferences.setAutoReplyBusy(enabled, message) }
+    }
+
+    fun setAmarIpAutoPrefix880(enabled: Boolean) {
+        viewModelScope.launch { appPreferences.setAmarIpAutoPrefix880(enabled) }
+    }
+
+    fun triggerQuickFakeCall(
+        callerName: String = "Office Boss",
+        callerNumber: String = "+8801711000999",
+        delaySeconds: Int = 5
+    ) {
+        callStateOrchestrator.scheduleFakeIncomingCall(callerName, callerNumber, delaySeconds)
     }
 
     fun saveSipAccount(
@@ -154,38 +203,57 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { sipRepository.deleteRoutingRule(id) }
     }
 
-    fun onGoogleSignedIn(email: String) {
-        driveBackupService.updateSignedInAccount(email)
+    fun exportLocalBackup(uri: Uri) {
+        viewModelScope.launch { driveBackupService.exportBackupToUri(uri) }
     }
 
-    fun setBackupFrequency(frequency: BackupFrequency) {
+    fun importLocalBackup(uri: Uri) {
+        viewModelScope.launch { driveBackupService.importBackupFromUri(uri) }
+    }
+
+    init {
         viewModelScope.launch {
-            appPreferences.setBackupFrequency(frequency)
-            GoogleDriveBackupWorker.schedulePeriodicBackup(workManager, frequency)
+            val s = appPreferences.settingsFlow.first()
+            if (s.autoCheckUpdatesOnLaunch && s.remoteUpdateUrl.startsWith("https://")) {
+                updaterManager.checkRemoteJsonUpdate(s.remoteUpdateUrl, silentIfError = true)
+            }
         }
-    }
-
-    fun triggerManualBackup(accessToken: String? = null) {
-        GoogleDriveBackupWorker.enqueueManualBackup(workManager, isRestore = false, accessToken = accessToken)
-    }
-
-    fun triggerManualRestore(accessToken: String? = null) {
-        GoogleDriveBackupWorker.enqueueManualBackup(workManager, isRestore = true, accessToken = accessToken)
     }
 
     fun updateRemoteManifestUrl(url: String) {
         viewModelScope.launch { appPreferences.setRemoteUpdateUrl(url) }
     }
 
-    fun checkPlayUpdate() = updaterManager.checkPlayStoreUpdate()
-    fun startPlayUpdate(activity: Activity, immediate: Boolean) = updaterManager.startPlayUpdateFlow(activity, immediate)
-    fun completePlayUpdate() = updaterManager.completePlayUpdate()
+    fun setGithubAutoUpdateRepo(repoSlug: String) {
+        val clean = repoSlug.trim()
+            .removePrefix("https://github.com/")
+            .removePrefix("http://github.com/")
+            .trim('/')
+        viewModelScope.launch {
+            appPreferences.setGithubRepoSlug(clean)
+            if (clean.contains("/")) {
+                val url = "https://raw.githubusercontent.com/$clean/main/version.json"
+                updaterManager.checkRemoteJsonUpdate(url, silentIfError = false)
+            }
+        }
+    }
+
+    fun setAutoCheckUpdatesOnLaunch(enabled: Boolean) {
+        viewModelScope.launch { appPreferences.setAutoCheckUpdatesOnLaunch(enabled) }
+    }
 
     fun checkRemoteUpdate(url: String) {
         viewModelScope.launch { updaterManager.checkRemoteJsonUpdate(url) }
     }
 
+    fun downloadAndInstallRemoteUpdate(activity: Activity, manifest: RemoteUpdateManifest) {
+        viewModelScope.launch { updaterManager.downloadAndInstallApk(activity, manifest) }
+    }
+
+    fun installPendingApk(activity: Activity) = updaterManager.installDownloadedApk(activity)
+
     fun openRemoteRelease(activity: Activity, manifest: RemoteUpdateManifest) =
         updaterManager.openExternalReleaseUrl(activity, manifest)
+
     fun dismissUpdateState() = updaterManager.resetState()
 }

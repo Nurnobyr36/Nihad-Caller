@@ -2,6 +2,8 @@ package com.example.presentation.contacts
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.local.prefs.AppPreferences
+import com.example.data.local.prefs.UserSettings
 import com.example.data.repository.CallRepository
 import com.example.data.repository.SipRepository
 import com.example.domain.model.BlockedNumber
@@ -23,13 +25,21 @@ data class ContactsUiState(
     val contacts: List<ContactItem> = emptyList(),
     val speedDials: List<SpeedDialEntry> = emptyList(),
     val blockedNumbers: List<BlockedNumber> = emptyList(),
-    val sipAccounts: List<SipAccount> = emptyList()
+    val sipAccounts: List<SipAccount> = emptyList(),
+    val defaultTransport: CallTransport = CallTransport.SIM_1,
+    val defaultSipAccountId: Long? = null,
+    val callerIdDirectory: List<com.example.domain.model.CallerIdProfile> = emptyList(),
+    val matchedCallerIds: List<com.example.domain.model.CallerIdProfile> = emptyList(),
+    val liveQueryLookup: com.example.domain.model.CallerIdProfile? = null,
+    val autoBlockSpamEnabled: Boolean = true
 )
 
 @HiltViewModel
 class ContactsViewModel @Inject constructor(
     private val callRepository: CallRepository,
-    private val sipRepository: SipRepository
+    private val sipRepository: SipRepository,
+    private val callerIdRepository: com.example.data.repository.CallerIdRepository,
+    private val appPreferences: AppPreferences
 ) : ViewModel() {
 
     private val _query = MutableStateFlow("")
@@ -40,14 +50,61 @@ class ContactsViewModel @Inject constructor(
         _contacts,
         callRepository.speedDialsFlow,
         callRepository.blockedNumbersFlow,
-        sipRepository.accountsFlow
-    ) { q, contacts, speedDials, blocked, sips ->
+        sipRepository.accountsFlow,
+        appPreferences.settingsFlow,
+        callerIdRepository.directoryFlow
+    ) { arr ->
+        val q = arr[0] as String
+        @Suppress("UNCHECKED_CAST")
+        val contacts = arr[1] as List<ContactItem>
+        @Suppress("UNCHECKED_CAST")
+        val speedDials = arr[2] as List<SpeedDialEntry>
+        @Suppress("UNCHECKED_CAST")
+        val blocked = arr[3] as List<BlockedNumber>
+        @Suppress("UNCHECKED_CAST")
+        val sips = arr[4] as List<SipAccount>
+        val settings = arr[5] as UserSettings
+        @Suppress("UNCHECKED_CAST")
+        val directory = arr[6] as List<com.example.domain.model.CallerIdProfile>
+
         val filtered = if (q.isBlank()) contacts else contacts.filter { c ->
             c.name.contains(q, ignoreCase = true) ||
                 c.phoneNumbers.any { it.contains(q) } ||
                 c.t9Key.contains(q)
         }
-        ContactsUiState(q, filtered, speedDials, blocked, sips)
+        val cleanQ = q.trim()
+        val matchedDir = if (cleanQ.isBlank()) {
+            directory.take(6)
+        } else {
+            directory.filter { d ->
+                d.name.contains(cleanQ, ignoreCase = true) ||
+                    d.displayNumber.contains(cleanQ) ||
+                    d.normalizedNumber.contains(cleanQ) ||
+                    d.operatorOrRegion.contains(cleanQ, ignoreCase = true)
+            }
+        }
+        val liveLookup = if (cleanQ.length >= 3 && cleanQ.any { it.isDigit() }) {
+            matchedDir.firstOrNull() ?: com.example.domain.model.CallerIdProfile(
+                normalizedNumber = com.example.data.repository.CallerIdRepository.normalizeNumber(cleanQ),
+                displayNumber = cleanQ,
+                name = callerIdRepository.detectOperatorAndRegion(cleanQ),
+                operatorOrRegion = callerIdRepository.detectOperatorAndRegion(cleanQ)
+            )
+        } else null
+
+        ContactsUiState(
+            query = q,
+            contacts = filtered,
+            speedDials = speedDials,
+            blockedNumbers = blocked,
+            sipAccounts = sips,
+            defaultTransport = settings.defaultCallTransport,
+            defaultSipAccountId = settings.defaultSipAccountId ?: sips.firstOrNull { it.enabled }?.id,
+            callerIdDirectory = directory,
+            matchedCallerIds = matchedDir,
+            liveQueryLookup = liveLookup,
+            autoBlockSpamEnabled = settings.autoBlockSpamEnabled
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ContactsUiState())
 
     init {
@@ -65,6 +122,7 @@ class ContactsViewModel @Inject constructor(
     }
 
     fun callContact(number: String, name: String, transport: CallTransport, sipAccountId: Long? = null) {
+        if (number.isBlank()) return
         viewModelScope.launch {
             callRepository.placeSmartCall(number, name, transport, sipAccountId)
         }
@@ -86,5 +144,27 @@ class ContactsViewModel @Inject constructor(
 
     fun unblockNumber(number: String) {
         viewModelScope.launch { callRepository.unblockNumber(number) }
+    }
+
+    fun setAutoBlockSpam(enabled: Boolean) {
+        viewModelScope.launch { appPreferences.setAutoBlockSpamEnabled(enabled) }
+    }
+
+    fun saveCallerIdTag(
+        number: String,
+        name: String,
+        category: com.example.domain.model.CallerIdCategory,
+        isSpam: Boolean,
+        alsoBlock: Boolean
+    ) {
+        viewModelScope.launch {
+            callerIdRepository.tagOrReportCaller(
+                rawNumber = number,
+                name = name,
+                category = category,
+                isSpam = isSpam,
+                alsoBlock = alsoBlock
+            )
+        }
     }
 }

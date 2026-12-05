@@ -53,9 +53,10 @@ class NihadTypeConverters {
         MessageEntity::class,
         VaultRecordingEntity::class,
         BlockedNumberEntity::class,
-        SpeedDialEntity::class
+        SpeedDialEntity::class,
+        com.example.data.local.entity.CallerIdEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 @TypeConverters(NihadTypeConverters::class)
@@ -67,4 +68,5 @@ abstract class NihadDatabase : RoomDatabase() {
     abstract fun vaultRecordingDao(): VaultRecordingDao
     abstract fun blockedNumberDao(): BlockedNumberDao
     abstract fun speedDialDao(): SpeedDialDao
+    abstract fun callerIdDao(): com.example.data.local.dao.CallerIdDao
 }

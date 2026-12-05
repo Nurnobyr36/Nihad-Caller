@@ -80,6 +80,9 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE threadAddress = :address ORDER BY timestampMillis ASC")
     fun observeThreadMessages(address: String): Flow<List<MessageEntity>>
 
+    @Query("SELECT * FROM messages WHERE threadAddress IN (:addresses) ORDER BY timestampMillis ASC")
+    fun observeThreadMessagesByVariants(addresses: List<String>): Flow<List<MessageEntity>>
+
     @Query("SELECT * FROM messages ORDER BY timestampMillis DESC")
     suspend fun getAllMessagesOnce(): List<MessageEntity>
 
@@ -95,8 +98,17 @@ interface MessageDao {
     @Query("UPDATE messages SET isRead = 1 WHERE threadAddress = :address")
     suspend fun markThreadRead(address: String)
 
+    @Query("UPDATE messages SET isRead = 1 WHERE threadAddress IN (:addresses)")
+    suspend fun markThreadReadVariants(addresses: List<String>)
+
     @Query("DELETE FROM messages WHERE threadAddress = :address")
     suspend fun deleteThread(address: String)
+
+    @Query("DELETE FROM messages WHERE threadAddress IN (:addresses)")
+    suspend fun deleteThreadVariants(addresses: List<String>)
+
+    @Query("DELETE FROM messages WHERE extractedOtp IS NOT NULL AND isOutgoing = 0 AND timestampMillis < :cutoffMillis")
+    suspend fun deleteOldOtpMessages(cutoffMillis: Long): Int
 }
 
 @Dao
@@ -148,4 +160,28 @@ interface SpeedDialDao {
 
     @Query("DELETE FROM speed_dials WHERE digit = :digit")
     suspend fun deleteSpeedDial(digit: Int)
+}
+
+@Dao
+interface CallerIdDao {
+    @Query("SELECT * FROM caller_id_directory ORDER BY updatedAtMillis DESC")
+    fun observeAllCallerIds(): Flow<List<com.example.data.local.entity.CallerIdEntity>>
+
+    @Query("SELECT * FROM caller_id_directory ORDER BY updatedAtMillis DESC")
+    suspend fun getAllCallerIdsOnce(): List<com.example.data.local.entity.CallerIdEntity>
+
+    @Query("SELECT * FROM caller_id_directory WHERE normalizedNumber = :normalizedNumber LIMIT 1")
+    suspend fun findByNumber(normalizedNumber: String): com.example.data.local.entity.CallerIdEntity?
+
+    @Query("SELECT * FROM caller_id_directory WHERE normalizedNumber LIKE '%' || :query || '%' OR name LIKE '%' || :query || '%' ORDER BY isVerified DESC, spamReportsCount DESC LIMIT 25")
+    suspend fun searchDirectory(query: String): List<com.example.data.local.entity.CallerIdEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCallerId(entity: com.example.data.local.entity.CallerIdEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertSeedCallerIds(entities: List<com.example.data.local.entity.CallerIdEntity>)
+
+    @Query("DELETE FROM caller_id_directory WHERE normalizedNumber = :normalizedNumber")
+    suspend fun deleteCallerId(normalizedNumber: String)
 }

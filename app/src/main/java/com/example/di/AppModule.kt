@@ -11,7 +11,6 @@ import com.example.data.local.dao.SipAccountDao
 import com.example.data.local.dao.SpeedDialDao
 import com.example.data.local.dao.VaultRecordingDao
 import com.example.data.local.db.NihadDatabase
-import com.example.data.remote.GoogleDriveApi
 import com.example.data.remote.RemoteUpdateApi
 import com.example.data.remote.SipBalanceApi
 import com.squareup.moshi.Moshi
@@ -48,6 +47,7 @@ object AppModule {
     @Provides fun provideVaultRecordingDao(db: NihadDatabase): VaultRecordingDao = db.vaultRecordingDao()
     @Provides fun provideBlockedNumberDao(db: NihadDatabase): BlockedNumberDao = db.blockedNumberDao()
     @Provides fun provideSpeedDialDao(db: NihadDatabase): SpeedDialDao = db.speedDialDao()
+    @Provides fun provideCallerIdDao(db: NihadDatabase): com.example.data.local.dao.CallerIdDao = db.callerIdDao()
 
     @Provides
     @Singleton
@@ -72,16 +72,6 @@ object AppModule {
             .addConverterFactory(MoshiConverterFactory.create(moshi))
             .build()
             .create(SipBalanceApi::class.java)
-
-    @Provides
-    @Singleton
-    fun provideGoogleDriveApi(client: OkHttpClient, moshi: Moshi): GoogleDriveApi =
-        Retrofit.Builder()
-            .baseUrl("https://www.googleapis.com/")
-            .client(client)
-            .addConverterFactory(MoshiConverterFactory.create(moshi))
-            .build()
-            .create(GoogleDriveApi::class.java)
 
     @Provides
     @Singleton

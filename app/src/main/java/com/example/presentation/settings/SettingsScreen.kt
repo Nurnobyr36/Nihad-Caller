@@ -4,13 +4,15 @@ import android.app.Activity
 import android.app.role.RoleManager
 import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -72,19 +74,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
-import androidx.credentials.GetCredentialRequest
-import com.google.android.gms.auth.api.identity.AuthorizationRequest
-import com.google.android.gms.auth.api.identity.Identity
-import com.google.android.gms.common.api.Scope
-import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
-import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
-import com.example.data.remote.GoogleDriveBackupService
+import com.example.domain.model.AppLanguage
 import com.example.domain.model.AppThemeMode
-import com.example.domain.model.BackupFrequency
 import com.example.domain.model.CallTransport
 import com.example.domain.model.RecordingRule
 import com.example.domain.model.SipAccount
@@ -100,8 +94,8 @@ import com.example.ui.theme.CrimsonRecord
 import com.example.ui.theme.EmeraldRegistered
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.TealPulse
-import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     onRequestRole: (String) -> Unit,
@@ -110,61 +104,41 @@ fun SettingsScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val activity = context as? Activity
-    val scope = rememberCoroutineScope()
 
     var editingSip by remember { mutableStateOf<SipAccount?>(null) }
     var showAddSip by remember { mutableStateOf(false) }
     var showAmarIpLogin by remember { mutableStateOf(false) }
     var showAmarIpPortal by remember { mutableStateOf(false) }
     var showAddRule by remember { mutableStateOf(false) }
-    var pendingDriveRestore by remember { mutableStateOf(false) }
     var remoteUrlDraft by remember(state.settings.remoteUpdateUrl) {
         mutableStateOf(state.settings.remoteUpdateUrl)
     }
+    var githubSlugDraft by remember(state.settings.githubRepoSlug) {
+        mutableStateOf(state.settings.githubRepoSlug)
+    }
+    var autoReplyDraft by remember(state.settings.autoReplyMessage) {
+        mutableStateOf(state.settings.autoReplyMessage)
+    }
+    var blockedPrefixesDraft by remember(state.settings.blockedPrefixesCsv) {
+        mutableStateOf(state.settings.blockedPrefixesCsv)
+    }
+    var fakeCallCountdownMsg by remember { mutableStateOf<String?>(null) }
 
     val existingAmarIp = state.sipAccounts.firstOrNull {
         it.domain.contains(AMARIP_DEFAULT_HOST, ignoreCase = true) ||
             it.displayName.contains("AmarIP", ignoreCase = true)
     }
 
-    val driveAuthLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartIntentSenderForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            runCatching {
-                val authRes = Identity.getAuthorizationClient(context)
-                    .getAuthorizationResultFromIntent(result.data)
-                authRes.accessToken?.let { token ->
-                    if (pendingDriveRestore) {
-                        viewModel.triggerManualRestore(token)
-                    } else {
-                        viewModel.triggerManualBackup(token)
-                    }
-                }
-            }
-        }
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        uri?.let { viewModel.exportLocalBackup(it) }
     }
 
-    val launchDriveAuthorizedAction: (Boolean) -> Unit = { isRestore ->
-        pendingDriveRestore = isRestore
-        val authReq = AuthorizationRequest.builder()
-            .setRequestedScopes(listOf(Scope(GoogleDriveBackupService.DRIVE_FILE_SCOPE)))
-            .build()
-        Identity.getAuthorizationClient(context)
-            .authorize(authReq)
-            .addOnSuccessListener { res ->
-                val pi = res.pendingIntent
-                if (res.hasResolution() && pi != null) {
-                    driveAuthLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build())
-                } else {
-                    if (isRestore) viewModel.triggerManualRestore(res.accessToken)
-                    else viewModel.triggerManualBackup(res.accessToken)
-                }
-            }
-            .addOnFailureListener {
-                if (isRestore) viewModel.triggerManualRestore(null)
-                else viewModel.triggerManualBackup(null)
-            }
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        uri?.let { viewModel.importLocalBackup(it) }
     }
 
     LazyColumn(
@@ -199,89 +173,10 @@ fun SettingsScreen(
             }
         }
 
-        // 1b. AmarIP (https://amarip.net/) Direct SIP Login & Web Portal Card
-        item {
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
-                Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(Brush.linearGradient(listOf(TealPulse, EmeraldRegistered)))
-                        ) {
-                            Icon(Icons.Default.PhoneInTalk, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("AmarIP VoIP Account", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                "https://amarip.net/ · SIP Calling",
-                                fontFamily = JetBrainsMonoFamily,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TealPulse
-                            )
-                        }
-                        if (existingAmarIp != null) {
-                            Surface(
-                                shape = CircleShape,
-                                color = EmeraldRegistered.copy(alpha = 0.16f)
-                            ) {
-                                Text(
-                                    text = existingAmarIp.registrationStatus.name,
-                                    color = EmeraldRegistered,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = existingAmarIp?.let {
-                            "Logged in as ${it.username}@${it.domain} (${it.statusDetail.ifBlank { it.registrationStatus.name }})"
-                        } ?: "Log in with your amarip.net SIP account or open the AmarIP web portal to manage balance & numbers.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = { showAmarIpLogin = true },
-                            colors = ButtonDefaults.buttonColors(containerColor = TealPulse),
-                            shape = CircleShape,
-                            modifier = Modifier.weight(1f).testTag("settings_amarip_login_btn")
-                        ) {
-                            Text(
-                                text = if (existingAmarIp == null) "AmarIP SIP Login" else "Update Login",
-                                color = Color.Black,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = { showAmarIpPortal = true },
-                            shape = CircleShape,
-                            modifier = Modifier.weight(1f).testTag("settings_amarip_portal_btn")
-                        ) {
-                            Icon(Icons.Default.Language, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Web Portal")
-                        }
-                    }
-                }
-            }
-        }
-
-        // 2. Multi-Account SIP / VoIP Manager
+        // 2. Unified AmarIP & Multi-Account SIP Manager
         item {
             SettingsCard(
-                title = "Multi-Account SIP & Balance",
+                title = "AmarIP & SIP VoIP Accounts",
                 icon = Icons.Default.SettingsVoice,
                 trailing = {
                     Row {
@@ -292,14 +187,40 @@ fun SettingsScreen(
                             onClick = { showAddSip = true },
                             modifier = Modifier.testTag("add_sip_account_btn")
                         ) {
-                            Icon(Icons.Default.Add, contentDescription = "Add SIP Account")
+                            Icon(Icons.Default.Add, contentDescription = "Add Custom SIP Account")
                         }
                     }
                 }
             ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { showAmarIpLogin = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = TealPulse),
+                        shape = CircleShape,
+                        modifier = Modifier.weight(1f).testTag("settings_amarip_login_btn")
+                    ) {
+                        Text(
+                            text = if (existingAmarIp == null) "AmarIP SIP Login" else "Update AmarIP",
+                            color = Color.Black,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { showAmarIpPortal = true },
+                        shape = CircleShape,
+                        modifier = Modifier.weight(1f).testTag("settings_amarip_portal_btn")
+                    ) {
+                        Icon(Icons.Default.Language, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("AmarIP Portal")
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+
                 if (state.sipAccounts.isEmpty()) {
                     Text(
-                        "No SIP accounts configured. Tap + to add UDP/TCP/TLS VoIP accounts.",
+                        "No SIP accounts configured. Tap 'AmarIP SIP Login' or '+' to add any UDP/TCP/TLS VoIP account.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -334,6 +255,13 @@ fun SettingsScreen(
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
+                                        if (acc.statusDetail.isNotBlank()) {
+                                            Text(
+                                                text = acc.statusDetail,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = regColor
+                                            )
+                                        }
                                         acc.balance?.let { bal ->
                                             Text(
                                                 "Balance: ${bal.amountText} (${bal.source})",
@@ -411,7 +339,10 @@ fun SettingsScreen(
                     )
                 }
                 Spacer(Modifier.height(6.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     RecordingRule.entries.forEach { rule ->
                         FilterChip(
                             selected = state.settings.recordingRule == rule,
@@ -432,15 +363,256 @@ fun SettingsScreen(
                         onCheckedChange = { viewModel.setBiometricVault(it) }
                     )
                 }
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Truecaller Auto-Block High-Risk Spam")
+                    Switch(
+                        checked = state.settings.autoBlockSpamEnabled,
+                        onCheckedChange = { viewModel.setAutoBlockSpam(it) },
+                        modifier = Modifier.testTag("auto_block_spam_switch")
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Block Unknown / Private Numbers", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "নম্বর লুকানো বা Private কল অটোমেটিক ব্লক করবে",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = state.settings.blockUnknownPrivateCalls,
+                        onCheckedChange = { viewModel.setBlockUnknownPrivateCalls(it) },
+                        modifier = Modifier.testTag("block_unknown_private_switch")
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = blockedPrefixesDraft,
+                        onValueChange = { blockedPrefixesDraft = it },
+                        label = { Text("Block Prefixes (e.g. +99, 140)") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f).testTag("blocked_prefixes_input")
+                    )
+                    Button(
+                        onClick = { viewModel.setBlockedPrefixesCsv(blockedPrefixesDraft) },
+                        colors = ButtonDefaults.buttonColors(containerColor = TealPulse),
+                        modifier = Modifier.testTag("save_blocked_prefixes_btn")
+                    ) {
+                        Text("Save", color = Color.Black, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("DND Quiet Hours (Silence Non-Contacts)", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "নির্দিষ্ট সময়ে অপরিচিত কলের রিং সাইলেন্ট থাকবে (%02d:00–%02d:00)".format(
+                                state.settings.dndStartHour,
+                                state.settings.dndEndHour
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = state.settings.dndEnabled,
+                        onCheckedChange = {
+                            viewModel.setDndConfig(it, state.settings.dndStartHour, state.settings.dndEndHour)
+                        },
+                        modifier = Modifier.testTag("dnd_quiet_hours_switch")
+                    )
+                }
+                if (state.settings.dndEnabled) {
+                    Spacer(Modifier.height(6.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(
+                            Triple(22, 6, "22:00–06:00"),
+                            Triple(23, 7, "23:00–07:00"),
+                            Triple(0, 8, "00:00–08:00")
+                        ).forEach { (startH, endH, label) ->
+                            FilterChip(
+                                selected = state.settings.dndStartHour == startH && state.settings.dndEndHour == endH,
+                                onClick = { viewModel.setDndConfig(true, startH, endH) },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
+                }
             }
         }
 
-        // 5. Adaptive Theme Switcher (System / Light / Dark / AMOLED Black)
+        // 4b. Smart Call Alerts, Busy Auto-SMS Reply, AmarIP Prefix & Fake Call Test
         item {
-            SettingsCard(title = "Appearance & AMOLED Theme", icon = Icons.Default.Palette) {
+            SettingsCard(title = "Smart Call Alerts, Auto-Reply & Tools", icon = Icons.Default.PhoneInTalk) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Caller Name Announcer (Voice TTS)", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "ইনকামিং কল এলে কলারের নাম বা নম্বর ভয়েসে বলে দেবে",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = state.settings.callerNameAnnouncerEnabled,
+                        onCheckedChange = { viewModel.setCallerNameAnnouncer(it) },
+                        modifier = Modifier.testTag("caller_announcer_switch")
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Flashlight Blink on Incoming Call", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "কল এলে ফোনের পেছনের ফ্ল্যাশ লাইট ব্লিংক করবে",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = state.settings.flashOnCallEnabled,
+                        onCheckedChange = { viewModel.setFlashOnCall(it) },
+                        modifier = Modifier.testTag("flash_on_call_switch")
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Flip Phone to Silence Call", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "ইনকামিং কল এলে ফোন উল্টে রাখলে রিং সাইলেন্ট হবে (শুধু রিংয়ের সময় সেন্সর চালু হয়)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = state.settings.flipToSilenceEnabled,
+                        onCheckedChange = { viewModel.setFlipToSilenceEnabled(it) },
+                        modifier = Modifier.testTag("flip_to_silence_switch")
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Busy Auto-SMS Reply on Declined Call", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "কল কেটে দিলে নিচের মেসেজ অটোমেটিক SMS চলে যাবে",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = state.settings.autoReplyBusyEnabled,
+                        onCheckedChange = { viewModel.setAutoReplyBusy(it, autoReplyDraft) },
+                        modifier = Modifier.testTag("auto_reply_busy_switch")
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = autoReplyDraft,
+                        onValueChange = { autoReplyDraft = it },
+                        label = { Text("Auto-Reply SMS Message") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f).testTag("auto_reply_message_input")
+                    )
+                    Button(
+                        onClick = { viewModel.setAutoReplyBusy(state.settings.autoReplyBusyEnabled, autoReplyDraft) },
+                        colors = ButtonDefaults.buttonColors(containerColor = TealPulse),
+                        modifier = Modifier.testTag("save_auto_reply_msg_btn")
+                    ) {
+                        Text("Save", color = Color.Black, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("AmarIP Smart Prefix (01... → 8801...)", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "AmarIP SIP কলে লোকাল 01XXXXXXXXX নম্বরে অটো 88 যোগ করবে",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = state.settings.amarIpAutoPrefix880,
+                        onCheckedChange = { viewModel.setAmarIpAutoPrefix880(it) },
+                        modifier = Modifier.testTag("amarip_prefix_880_switch")
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = {
+                        viewModel.triggerQuickFakeCall()
+                        fakeCallCountdownMsg = "Fake Call scheduled! 5 সেকেন্ড পর রিং বাজবে..."
+                    },
+                    modifier = Modifier.fillMaxWidth().testTag("settings_test_fake_call_btn")
+                ) {
+                    Icon(Icons.Default.PhoneInTalk, contentDescription = null, modifier = Modifier.size(16.dp), tint = TealPulse)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Test Fake Incoming Call (5s Delay)", color = TealPulse, fontWeight = FontWeight.Bold)
+                }
+                fakeCallCountdownMsg?.let { msg ->
+                    Spacer(Modifier.height(4.dp))
+                    Text(msg, style = MaterialTheme.typography.bodySmall, color = EmeraldRegistered)
+                }
+            }
+        }
+
+        // 5. Adaptive Theme & App Language Switcher
+        item {
+            SettingsCard(title = "Appearance, AMOLED & Language", icon = Icons.Default.Palette) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     AppThemeMode.entries.forEach { mode ->
                         FilterChip(
@@ -460,19 +632,38 @@ fun SettingsScreen(
                         )
                     }
                 }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "App Language / ভাষা",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AppLanguage.entries.forEach { lang ->
+                        FilterChip(
+                            selected = state.settings.appLanguage == lang,
+                            onClick = { viewModel.setAppLanguage(lang) },
+                            label = {
+                                Text(if (lang == AppLanguage.EN) "English" else "বাংলা")
+                            },
+                            modifier = Modifier.testTag("language_chip_${lang.name}")
+                        )
+                    }
+                }
             }
         }
 
-        // 6. Automated Google Drive Backup & Restore
+        // 6. Local File Backup & Restore (Phone Storage or Google Drive via System Picker)
         item {
-            SettingsCard(title = "Google Drive Backup & Restore", icon = Icons.Default.CloudUpload) {
+            SettingsCard(title = "Backup & Restore (JSON File)", icon = Icons.Default.CloudUpload) {
                 Text(
-                    text = state.backupState.signedInEmail?.let { "Signed in: $it" }
-                        ?: "Sign in with Google to back up logs, messages, encrypted SIP configs & Vault recordings to 'Nihad Caller Backups'.",
+                    text = "লগইন ছাড়াই আপনার Call Logs, Messages, SIP Accounts, Blocklist ও Sticky Notes একটি JSON ফাইলে ফোনে বা Google Drive-এ সেভ ও রিস্টোর করুন।",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 state.settings.lastBackupMillis?.let { ts ->
+                    Spacer(Modifier.height(4.dp))
                     Text(
                         text = "Last backup: ${DateUtils.getRelativeTimeSpanString(ts)}",
                         style = MaterialTheme.typography.labelLarge,
@@ -488,81 +679,104 @@ fun SettingsScreen(
                     )
                     Text(state.backupState.statusMessage, style = MaterialTheme.typography.bodyMedium)
                 } else if (state.backupState.errorMessage != null) {
+                    Spacer(Modifier.height(6.dp))
                     Text(
                         state.backupState.errorMessage ?: "",
                         color = CrimsonRecord,
                         style = MaterialTheme.typography.bodyMedium
                     )
+                } else if (state.backupState.statusMessage.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        state.backupState.statusMessage,
+                        color = EmeraldRegistered,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
                 }
 
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            exportBackupLauncher.launch("nihad_caller_backup.json")
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = TealPulse),
+                        modifier = Modifier.weight(1f).testTag("local_backup_export_btn")
+                    ) {
+                        Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.Black)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Export Backup", color = Color.Black, fontWeight = FontWeight.Bold)
+                    }
+
                     OutlinedButton(
                         onClick = {
-                            if (activity != null) {
-                                scope.launch {
-                                    runCatching {
-                                        val cm = CredentialManager.create(activity)
-                                        val option = GetSignInWithGoogleOption.Builder(
-                                            activity.packageName
-                                        ).build()
-                                        val req = GetCredentialRequest.Builder()
-                                            .addCredentialOption(option)
-                                            .build()
-                                        val resp = cm.getCredential(activity, req)
-                                        val cred = GoogleIdTokenCredential.createFrom(resp.credential.data)
-                                        viewModel.onGoogleSignedIn(cred.id)
-                                    }
-                                }
-                            }
+                            importBackupLauncher.launch(arrayOf("application/json", "*/*"))
                         },
-                        modifier = Modifier.testTag("drive_google_signin_btn")
-                    ) {
-                        Icon(Icons.Default.CloudDone, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Google Sign-In")
-                    }
-
-                    Button(
-                        onClick = { launchDriveAuthorizedAction(false) },
-                        modifier = Modifier.testTag("drive_backup_now_btn")
-                    ) {
-                        Text("Backup Now")
-                    }
-
-                    OutlinedButton(
-                        onClick = { launchDriveAuthorizedAction(true) },
-                        modifier = Modifier.testTag("drive_restore_btn")
+                        modifier = Modifier.weight(1f).testTag("local_backup_import_btn")
                     ) {
                         Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Restore")
-                    }
-                }
-
-                Spacer(Modifier.height(8.dp))
-                Text("Scheduled Auto-Backup (WorkManager):", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    BackupFrequency.entries.forEach { freq ->
-                        FilterChip(
-                            selected = state.settings.backupFrequency == freq,
-                            onClick = { viewModel.setBackupFrequency(freq) },
-                            label = { Text(freq.name.replace("_", " ")) }
-                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Restore File")
                     }
                 }
             }
         }
 
-        // 7. Dual In-App Update System (Google Play + Remote JSON APK)
+        // 7. GitHub In-App Auto-Update System
         item {
-            SettingsCard(title = "Dual In-App Update System", icon = Icons.Default.SystemUpdate) {
+            SettingsCard(title = "In-App Auto-Update (GitHub)", icon = Icons.Default.SystemUpdate) {
                 Text(
-                    "Installed Version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                    "Installed Version: v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
                     fontFamily = JetBrainsMonoFamily,
+                    color = TealPulse,
+                    fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Spacer(Modifier.height(6.dp))
+                Text(
+                    "AI Studio থেকে GitHub-এ পুশ করলে এই Repo থেকে ফোনের অ্যাপ অটোমেটিক নতুন APK আপডেট চেক ও ডাউনলোড করবে।",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Auto-Check Update When App Opens")
+                    Switch(
+                        checked = state.settings.autoCheckUpdatesOnLaunch,
+                        onCheckedChange = { viewModel.setAutoCheckUpdatesOnLaunch(it) },
+                        modifier = Modifier.testTag("auto_check_updates_switch")
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = githubSlugDraft,
+                        onValueChange = { githubSlugDraft = it },
+                        label = { Text("GitHub Repo (e.g. username/nihad-caller)") },
+                        placeholder = { Text("username/repo") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f).testTag("github_repo_slug_input")
+                    )
+                    Button(
+                        onClick = { viewModel.setGithubAutoUpdateRepo(githubSlugDraft) },
+                        colors = ButtonDefaults.buttonColors(containerColor = TealPulse),
+                        modifier = Modifier.testTag("save_github_auto_update_btn")
+                    ) {
+                        Text("Connect", color = Color.Black, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = remoteUrlDraft,
                     onValueChange = { remoteUrlDraft = it },
@@ -571,20 +785,13 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth().testTag("remote_update_url_input")
                 )
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = { viewModel.checkPlayUpdate() },
-                        modifier = Modifier.weight(1f).testTag("check_play_update_btn")
-                    ) { Text("Play Store Check") }
-
-                    Button(
-                        onClick = {
-                            viewModel.updateRemoteManifestUrl(remoteUrlDraft)
-                            viewModel.checkRemoteUpdate(remoteUrlDraft)
-                        },
-                        modifier = Modifier.weight(1f).testTag("check_remote_update_btn")
-                    ) { Text("Remote JSON Check") }
-                }
+                Button(
+                    onClick = {
+                        viewModel.updateRemoteManifestUrl(remoteUrlDraft)
+                        viewModel.checkRemoteUpdate(remoteUrlDraft)
+                    },
+                    modifier = Modifier.fillMaxWidth().testTag("check_remote_update_btn")
+                ) { Text("Check GitHub Update Now") }
 
                 when (val upd = state.updateState) {
                     is UpdateCheckState.Checking -> {
@@ -599,32 +806,32 @@ fun SettingsScreen(
                         )
                         Text("Downloading ${upd.title}: ${upd.progressPercent}%")
                     }
-                    is UpdateCheckState.PlayUpdateAvailable -> {
-                        Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { activity?.let { viewModel.startPlayUpdate(it, immediate = false) } }) {
-                                Text("Flexible Update")
-                            }
-                            OutlinedButton(onClick = { activity?.let { viewModel.startPlayUpdate(it, immediate = true) } }) {
-                                Text("Immediate")
-                            }
-                        }
+                    is UpdateCheckState.UpToDate -> {
+                        Spacer(Modifier.height(6.dp))
+                        Text("✓ You are on the latest version (v${BuildConfig.VERSION_NAME}).", color = EmeraldRegistered)
                     }
                     is UpdateCheckState.ReadyToInstall -> {
                         Spacer(Modifier.height(8.dp))
-                        Button(onClick = { viewModel.completePlayUpdate() }) {
-                            Icon(Icons.Default.Download, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("Complete Play Update (${upd.fileName})")
+                        Text(
+                            text = "✓ Ready: ${upd.fileName}" + if (upd.verifiedSha256) " (SHA-256 verified)" else "",
+                            color = EmeraldRegistered,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Button(
+                            onClick = { activity?.let { viewModel.installPendingApk(it) } },
+                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldRegistered),
+                            modifier = Modifier.fillMaxWidth().testTag("install_downloaded_apk_btn")
+                        ) {
+                            Text("Install Downloaded APK", color = Color.Black, fontWeight = FontWeight.Bold)
                         }
                     }
-                    is UpdateCheckState.UpToDate -> {
-                        Text("You are on the latest version.", color = EmeraldRegistered)
-                    }
                     is UpdateCheckState.Error -> {
+                        Spacer(Modifier.height(6.dp))
                         Text(upd.message, color = CrimsonRecord, style = MaterialTheme.typography.bodyMedium)
                     }
-                    is UpdateCheckState.RemoteUpdateAvailable, UpdateCheckState.Idle -> Unit
+                    is UpdateCheckState.RemoteUpdateAvailable,
+                    UpdateCheckState.Idle -> Unit
                 }
             }
         }
@@ -645,13 +852,18 @@ fun SettingsScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    activity?.let { viewModel.openRemoteRelease(it, m) }
-                }) { Text("Open Release") }
+                Button(onClick = {
+                    activity?.let { viewModel.downloadAndInstallRemoteUpdate(it, m) }
+                }) { Text("Download & Install") }
             },
             dismissButton = {
-                if (!m.mandatory) {
-                    TextButton(onClick = { viewModel.dismissUpdateState() }) { Text("Later") }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = {
+                        activity?.let { viewModel.openRemoteRelease(it, m) }
+                    }) { Text("Browser") }
+                    if (!m.mandatory) {
+                        TextButton(onClick = { viewModel.dismissUpdateState() }) { Text("Later") }
+                    }
                 }
             }
         )
@@ -760,8 +972,9 @@ private fun SettingsCard(
     content: @Composable () -> Unit
 ) {
     Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, TealPulse.copy(alpha = 0.25f)),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
             Row(

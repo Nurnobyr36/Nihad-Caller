@@ -1,20 +1,20 @@
 package com.example.data.remote
 
 import android.content.Context
+import android.net.Uri
 import android.util.Log
 import com.example.data.local.dao.BlockedNumberDao
 import com.example.data.local.dao.CallLogDao
 import com.example.data.local.dao.MessageDao
 import com.example.data.local.dao.RoutingRuleDao
 import com.example.data.local.dao.SipAccountDao
-import com.example.data.local.dao.VaultRecordingDao
 import com.example.data.local.entity.BlockedNumberEntity
 import com.example.data.local.entity.CallLogEntity
 import com.example.data.local.entity.MessageEntity
 import com.example.data.local.entity.RoutingRuleEntity
 import com.example.data.local.entity.SipAccountEntity
-import com.example.data.local.entity.VaultRecordingEntity
 import com.example.data.local.prefs.AppPreferences
+import com.example.data.local.prefs.CallerNotesStore
 import com.example.data.local.security.SecureStorageManager
 import com.example.domain.model.BackupProgressState
 import com.example.domain.model.CallDirection
@@ -22,27 +22,18 @@ import com.example.domain.model.CallTransport
 import com.example.domain.model.MessageChannel
 import com.example.domain.model.MessageDeliveryStatus
 import com.example.domain.model.SipTransport
-import com.google.android.gms.auth.api.identity.AuthorizationRequest
-import com.google.android.gms.auth.api.identity.Identity
-import com.google.android.gms.common.api.Scope
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.MultipartBody
-import okhttp3.RequestBody.Companion.asRequestBody
-import okhttp3.RequestBody.Companion.toRequestBody
-import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.coroutines.resume
+import kotlin.math.abs
 
 @Serializable
 data class BackupPayload(
@@ -53,7 +44,8 @@ data class BackupPayload(
     val sipAccounts: List<BackupSipAccount> = emptyList(),
     val routingRules: List<BackupRoutingRule> = emptyList(),
     val blockedNumbers: List<BackupBlockedNumber> = emptyList(),
-    val vaultRecordings: List<BackupVaultMeta> = emptyList()
+    val vaultRecordings: List<BackupVaultMeta> = emptyList(),
+    val stickyNotes: Map<String, String> = emptyMap()
 )
 
 @Serializable
@@ -127,7 +119,6 @@ data class BackupVaultMeta(
 @Singleton
 class GoogleDriveBackupService @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val driveApi: GoogleDriveApi,
     private val secureStorage: SecureStorageManager,
     private val appPreferences: AppPreferences,
     private val callLogDao: CallLogDao,
@@ -135,60 +126,22 @@ class GoogleDriveBackupService @Inject constructor(
     private val sipAccountDao: SipAccountDao,
     private val routingRuleDao: RoutingRuleDao,
     private val blockedNumberDao: BlockedNumberDao,
-    private val vaultRecordingDao: VaultRecordingDao
+    private val callerNotesStore: CallerNotesStore
 ) {
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = false }
 
-    private val _progressState = MutableStateFlow(
-        BackupProgressState(
-            signedInEmail = secureStorage.getDriveEmail(),
-            driveFolderId = secureStorage.getDriveFolderId()
-        )
-    )
+    private val _progressState = MutableStateFlow(BackupProgressState())
     val progressState: StateFlow<BackupProgressState> = _progressState.asStateFlow()
 
-    fun updateSignedInAccount(email: String?) {
-        secureStorage.saveDriveAccount(email, secureStorage.getDriveFolderId())
-        _progressState.value = _progressState.value.copy(signedInEmail = email, errorMessage = null)
-    }
-
-    suspend fun getCachedDriveAccessToken(): String? = suspendCancellableCoroutine { cont ->
-        val request = AuthorizationRequest.builder()
-            .setRequestedScopes(listOf(Scope(DRIVE_FILE_SCOPE)))
-            .build()
-        Identity.getAuthorizationClient(context)
-            .authorize(request)
-            .addOnSuccessListener { result ->
-                if (!result.hasResolution() && !result.accessToken.isNullOrBlank()) {
-                    cont.resume(result.accessToken)
-                } else {
-                    cont.resume(null)
-                }
-            }
-            .addOnFailureListener {
-                cont.resume(null)
-            }
-    }
-
-    suspend fun runFullBackup(accessTokenOverride: String? = null): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun exportBackupToUri(uri: Uri): Result<String> = withContext(Dispatchers.IO) {
         _progressState.value = _progressState.value.copy(
             isRunning = true,
             isRestore = false,
-            progress = 0.05f,
-            statusMessage = "Authorizing Google Drive...",
+            progress = 0.25f,
+            statusMessage = "Collecting Call Logs, Messages, SIP & Notes...",
             errorMessage = null
         )
-
         try {
-            val token = accessTokenOverride ?: getCachedDriveAccessToken()
-                ?: return@withContext failBackup("Sign in and authorize Google Drive access first")
-
-            val bearer = "Bearer $token"
-            _progressState.value = _progressState.value.copy(progress = 0.15f, statusMessage = "Locating '$BACKUP_FOLDER_NAME' folder...")
-            val folderId = getOrCreateBackupFolder(bearer)
-            secureStorage.saveDriveAccount(_progressState.value.signedInEmail, folderId)
-
-            _progressState.value = _progressState.value.copy(progress = 0.30f, statusMessage = "Exporting Call Logs, Messages & SIP configs...")
             val sipAccounts = sipAccountDao.getAllAccountsOnce()
             val payload = BackupPayload(
                 createdAtMillis = System.currentTimeMillis(),
@@ -217,84 +170,56 @@ class GoogleDriveBackupService @Inject constructor(
                 blockedNumbers = blockedNumberDao.getAllBlockedOnce().map {
                     BackupBlockedNumber(it.number, it.reason, it.isSpamReported, it.addedAtMillis)
                 },
-                vaultRecordings = vaultRecordingDao.getAllRecordingsOnce().map {
-                    BackupVaultMeta(
-                        it.phoneNumber, it.contactName, it.transport.name, it.carrierOrAccountLabel,
-                        it.timestampMillis, it.durationSeconds, it.encryptedFileName, it.fileSizeBytes,
-                        it.notes, it.tagsCsv, it.waveformCsv
-                    )
-                }
+                stickyNotes = callerNotesStore.notesMap.value
             )
 
-            _progressState.value = _progressState.value.copy(progress = 0.50f, statusMessage = "Uploading backup manifest...")
-            val manifestFile = File(context.cacheDir, BACKUP_MANIFEST_FILE)
-            manifestFile.writeText(json.encodeToString(payload))
-            uploadFileToFolder(bearer, folderId, manifestFile, "application/json")
-            manifestFile.delete()
-
-            val vaultFiles = payload.vaultRecordings
-            if (vaultFiles.isNotEmpty()) {
-                vaultFiles.forEachIndexed { index, meta ->
-                    val encFile = secureStorage.getEncryptedFile(meta.encryptedFileName)
-                    if (encFile.exists()) {
-                        val stepProgress = 0.55f + (0.40f * (index + 1) / vaultFiles.size.toFloat())
-                        _progressState.value = _progressState.value.copy(
-                            progress = stepProgress,
-                            statusMessage = "Backing up encrypted recording ${index + 1}/${vaultFiles.size}..."
-                        )
-                        uploadFileToFolder(bearer, folderId, encFile, "application/octet-stream")
-                    }
-                }
-            }
+            _progressState.value = _progressState.value.copy(progress = 0.70f, statusMessage = "Writing backup file...")
+            val raw = json.encodeToString(payload)
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(raw.toByteArray(Charsets.UTF_8))
+                out.flush()
+            } ?: return@withContext failBackup("Could not open target file for writing")
 
             val now = System.currentTimeMillis()
             appPreferences.setLastBackupMillis(now)
+            val summary = "Backup saved (${payload.callLogs.size} calls, ${payload.messages.size} msgs, ${payload.sipAccounts.size} SIP, ${payload.stickyNotes.size} notes)"
             _progressState.value = _progressState.value.copy(
                 isRunning = false,
                 progress = 1f,
-                statusMessage = "Backup completed (${payload.callLogs.size} calls, ${payload.messages.size} msgs, ${vaultFiles.size} recordings)",
+                statusMessage = summary,
                 lastBackupMillis = now,
-                driveFolderId = folderId
+                errorMessage = null
             )
-            Result.success("Backup completed")
+            Result.success(summary)
         } catch (e: Exception) {
-            Log.e(TAG, "Backup failed", e)
-            failBackup(e.localizedMessage ?: "Google Drive backup failed")
+            Log.e(TAG, "Local backup failed", e)
+            failBackup(e.localizedMessage ?: "Failed to export backup")
         }
     }
 
-    suspend fun runFullRestore(accessTokenOverride: String? = null): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun importBackupFromUri(uri: Uri): Result<String> = withContext(Dispatchers.IO) {
         _progressState.value = _progressState.value.copy(
             isRunning = true,
             isRestore = true,
-            progress = 0.05f,
-            statusMessage = "Authorizing Google Drive...",
+            progress = 0.20f,
+            statusMessage = "Reading backup file...",
             errorMessage = null
         )
-
         try {
-            val token = accessTokenOverride ?: getCachedDriveAccessToken()
-                ?: return@withContext failBackup("Sign in and authorize Google Drive access first")
+            val raw = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                ?: return@withContext failBackup("Could not read selected backup file")
+            val payload = json.decodeFromString<BackupPayload>(raw)
 
-            val bearer = "Bearer $token"
-            val folderId = getOrCreateBackupFolder(bearer)
-            _progressState.value = _progressState.value.copy(progress = 0.20f, statusMessage = "Searching for backup manifest...")
+            _progressState.value = _progressState.value.copy(progress = 0.60f, statusMessage = "Merging logs, SIP, blocklist & notes...")
 
-            val listResp = driveApi.listFiles(
-                bearer,
-                "'$folderId' in parents and trashed = false"
-            )
-            val files = listResp.body()?.files.orEmpty()
-            val manifestDto = files.firstOrNull { it.name == BACKUP_MANIFEST_FILE }
-                ?: return@withContext failBackup("No backup manifest found in '$BACKUP_FOLDER_NAME'")
-
-            _progressState.value = _progressState.value.copy(progress = 0.35f, statusMessage = "Downloading backup manifest...")
-            val rawJson = driveApi.downloadFile(bearer, manifestDto.id).body()?.string()
-                ?: return@withContext failBackup("Empty backup manifest")
-            val payload = json.decodeFromString<BackupPayload>(rawJson)
-
-            _progressState.value = _progressState.value.copy(progress = 0.55f, statusMessage = "Restoring logs, messages, SIP & blocklist...")
-            callLogDao.insertAll(payload.callLogs.map {
+            val existingCalls = callLogDao.getAllCallLogsOnce()
+            val newCalls = payload.callLogs.filter { incoming ->
+                val normNum = incoming.number.replace(Regex("[^+0-9]"), "")
+                existingCalls.none { ex ->
+                    abs(ex.timestampMillis - incoming.timestampMillis) <= 5_000L &&
+                        ex.number.replace(Regex("[^+0-9]"), "") == normNum
+                }
+            }.map {
                 CallLogEntity(
                     number = it.number,
                     contactName = it.contactName,
@@ -306,9 +231,15 @@ class GoogleDriveBackupService @Inject constructor(
                     durationSeconds = it.durationSeconds,
                     isSpam = it.isSpam
                 )
-            })
+            }
+            if (newCalls.isNotEmpty()) callLogDao.insertAll(newCalls)
 
-            messageDao.insertAll(payload.messages.map {
+            val existingMsgKeys = messageDao.getAllMessagesOnce()
+                .map { "${it.threadAddress}_${it.timestampMillis}_${it.body.hashCode()}" }
+                .toHashSet()
+            val newMsgs = payload.messages.filter { msg ->
+                !existingMsgKeys.contains("${msg.threadAddress}_${msg.timestampMillis}_${msg.body.hashCode()}")
+            }.map {
                 MessageEntity(
                     threadAddress = it.threadAddress,
                     contactName = it.contactName,
@@ -318,11 +249,20 @@ class GoogleDriveBackupService @Inject constructor(
                     timestampMillis = it.timestampMillis,
                     deliveryStatus = runCatching { MessageDeliveryStatus.valueOf(it.deliveryStatus) }.getOrDefault(MessageDeliveryStatus.RECEIVED)
                 )
-            })
+            }
+            if (newMsgs.isNotEmpty()) messageDao.insertAll(newMsgs)
 
+            val existingSip = sipAccountDao.getAllAccountsOnce()
+            var restoredSipCount = 0
             payload.sipAccounts.forEach { acc ->
+                val matched = existingSip.firstOrNull {
+                    it.username.equals(acc.username, ignoreCase = true) &&
+                        it.domain.equals(acc.domain, ignoreCase = true) &&
+                        it.port == acc.port
+                }
                 val newId = sipAccountDao.upsertAccount(
                     SipAccountEntity(
+                        id = matched?.id ?: 0L,
                         displayName = acc.displayName,
                         username = acc.username,
                         domain = acc.domain,
@@ -333,99 +273,48 @@ class GoogleDriveBackupService @Inject constructor(
                         lowBalanceThreshold = acc.lowBalanceThreshold
                     )
                 )
-                secureStorage.saveSipPassword(newId, acc.encryptedPassword)
+                if (acc.encryptedPassword.isNotBlank()) {
+                    secureStorage.saveSipPassword(newId, acc.encryptedPassword)
+                }
+                restoredSipCount++
             }
 
+            val existingRules = routingRuleDao.getAllRulesOnce()
             payload.routingRules.forEach { rule ->
+                val transport = runCatching { CallTransport.valueOf(rule.targetTransport) }.getOrDefault(CallTransport.SIM_1)
+                val matched = existingRules.firstOrNull {
+                    it.prefix == rule.prefix && it.targetTransport == transport
+                }
                 routingRuleDao.upsertRule(
                     RoutingRuleEntity(
+                        id = matched?.id ?: 0L,
                         prefix = rule.prefix,
-                        targetTransport = runCatching { CallTransport.valueOf(rule.targetTransport) }.getOrDefault(CallTransport.SIM_1),
+                        targetTransport = transport,
                         label = rule.label,
                         enabled = rule.enabled
                     )
                 )
             }
-
             payload.blockedNumbers.forEach { blocked ->
                 blockedNumberDao.blockNumber(
                     BlockedNumberEntity(blocked.number, blocked.reason, blocked.isSpamReported, blocked.addedAtMillis)
                 )
             }
-
-            payload.vaultRecordings.forEachIndexed { idx, meta ->
-                val remoteRec = files.firstOrNull { it.name == meta.encryptedFileName }
-                if (remoteRec != null) {
-                    val step = 0.60f + (0.35f * (idx + 1) / payload.vaultRecordings.size.coerceAtLeast(1))
-                    _progressState.value = _progressState.value.copy(
-                        progress = step,
-                        statusMessage = "Restoring encrypted recording ${idx + 1}/${payload.vaultRecordings.size}..."
-                    )
-                    val bytes = driveApi.downloadFile(bearer, remoteRec.id).body()?.bytes()
-                    if (bytes != null) {
-                        secureStorage.getEncryptedFile(meta.encryptedFileName).writeBytes(bytes)
-                        vaultRecordingDao.insertRecording(
-                            VaultRecordingEntity(
-                                phoneNumber = meta.phoneNumber,
-                                contactName = meta.contactName,
-                                transport = runCatching { CallTransport.valueOf(meta.transport) }.getOrDefault(CallTransport.SIP),
-                                carrierOrAccountLabel = meta.carrierOrAccountLabel,
-                                timestampMillis = meta.timestampMillis,
-                                durationSeconds = meta.durationSeconds,
-                                encryptedFileName = meta.encryptedFileName,
-                                fileSizeBytes = meta.fileSizeBytes,
-                                notes = meta.notes,
-                                tagsCsv = meta.tagsCsv,
-                                waveformCsv = meta.waveformCsv
-                            )
-                        )
-                    }
-                }
+            payload.stickyNotes.forEach { (num, note) ->
+                callerNotesStore.saveNote(num, note)
             }
 
+            val summary = "Restored ${newCalls.size} new calls, ${newMsgs.size} new msgs, $restoredSipCount SIP & ${payload.stickyNotes.size} notes"
             _progressState.value = _progressState.value.copy(
                 isRunning = false,
                 progress = 1f,
-                statusMessage = "Restore completed (${payload.callLogs.size} calls, ${payload.messages.size} msgs)"
+                statusMessage = summary,
+                errorMessage = null
             )
-            Result.success("Restore completed")
+            Result.success(summary)
         } catch (e: Exception) {
-            Log.e(TAG, "Restore failed", e)
-            failBackup(e.localizedMessage ?: "Restore failed")
-        }
-    }
-
-    private suspend fun getOrCreateBackupFolder(bearer: String): String {
-        val query = "name = '$BACKUP_FOLDER_NAME' and mimeType = 'application/vnd.google-apps.folder' and trashed = false"
-        val existing = driveApi.listFiles(bearer, query).body()?.files?.firstOrNull()
-        if (existing != null) return existing.id
-
-        val created = driveApi.createMetadataFile(
-            bearer,
-            DriveCreateFileMetadata(
-                name = BACKUP_FOLDER_NAME,
-                mimeType = "application/vnd.google-apps.folder"
-            )
-        )
-        return created.body()?.id ?: throw IllegalStateException("Could not create Drive backup folder")
-    }
-
-    private suspend fun uploadFileToFolder(
-        bearer: String,
-        folderId: String,
-        file: File,
-        mimeType: String
-    ) {
-        val metaJson = """{"name":"${file.name}","parents":["$folderId"]}"""
-        val metaBody = metaJson.toRequestBody("application/json; charset=utf-8".toMediaType())
-        val filePart = MultipartBody.Part.createFormData(
-            "file",
-            file.name,
-            file.asRequestBody(mimeType.toMediaType())
-        )
-        val resp = driveApi.uploadMultipart(bearer, metaBody, filePart)
-        if (!resp.isSuccessful) {
-            throw IllegalStateException("Upload failed (${resp.code()}) for ${file.name}")
+            Log.e(TAG, "Local restore failed", e)
+            failBackup(e.localizedMessage ?: "Invalid or unreadable backup file")
         }
     }
 
@@ -440,9 +329,6 @@ class GoogleDriveBackupService @Inject constructor(
     }
 
     companion object {
-        private const val TAG = "GoogleDriveBackup"
-        const val DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file"
-        const val BACKUP_FOLDER_NAME = "Nihad Caller Backups"
-        const val BACKUP_MANIFEST_FILE = "nihad_caller_backup_v1.json"
+        private const val TAG = "LocalBackupService"
     }
 }

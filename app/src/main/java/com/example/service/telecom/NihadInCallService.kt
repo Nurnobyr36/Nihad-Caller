@@ -50,8 +50,10 @@ class NihadInCallService : InCallService() {
     }
 
     private fun postIncomingCallNotification(call: Call) {
-        val number = call.details?.handle?.schemeSpecificPart ?: "Unknown"
-        val displayName = call.details?.callerDisplayName ?: number
+        val number = CallStateOrchestrator.extractTelecomNumber(call)
+        val displayName = CallStateOrchestrator.extractTelecomDisplayName(call, number)
+        val notifTitle = displayName ?: number
+        val notifText = if (displayName != null) "$number · Incoming Call" else "Incoming Call"
 
         val fullScreenIntent = Intent(this, InCallActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NO_USER_ACTION or Intent.FLAG_ACTIVITY_NEW_TASK
@@ -78,11 +80,12 @@ class NihadInCallService : InCallService() {
 
         val notification = NotificationCompat.Builder(this, NihadCallerApp.CHANNEL_CALLS)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("Incoming Call")
-            .setContentText(displayName)
+            .setContentTitle(notifTitle)
+            .setContentText(notifText)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(Notification.CATEGORY_CALL)
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
             .setFullScreenIntent(fullScreenPending, true)
             .setContentIntent(fullScreenPending)
             .addAction(0, "Answer", answerPending)

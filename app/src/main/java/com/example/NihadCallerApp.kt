@@ -28,8 +28,9 @@ class NihadCallerApp : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannels()
+        dualSimHelper.registerSelfManagedSipPhoneAccount()
         dualSimHelper.refreshSimSlots()
-        sipEngineManager.initializeAndRegisterAll()
+        sipEngineManager.initializeAndRegisterAll(allowForegroundService = false)
     }
 
     private fun createNotificationChannels() {
@@ -51,6 +52,15 @@ class NihadCallerApp : Application(), Configuration.Provider {
             )
         }
 
+        val ongoingCallChannel = NotificationChannel(
+            CHANNEL_ONGOING_CALL,
+            "Ongoing Calls",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            setSound(null, null)
+            enableVibration(false)
+        }
+
         val sipChannel = NotificationChannel(
             CHANNEL_SIP,
             getString(R.string.notification_channel_sip),
@@ -60,7 +70,7 @@ class NihadCallerApp : Application(), Configuration.Provider {
         val msgChannel = NotificationChannel(
             CHANNEL_MESSAGES,
             getString(R.string.notification_channel_messages),
-            NotificationManager.IMPORTANCE_DEFAULT
+            NotificationManager.IMPORTANCE_HIGH
         )
 
         val backupChannel = NotificationChannel(
@@ -69,11 +79,14 @@ class NihadCallerApp : Application(), Configuration.Provider {
             NotificationManager.IMPORTANCE_LOW
         )
 
-        mgr.createNotificationChannels(listOf(callsChannel, sipChannel, msgChannel, backupChannel))
+        mgr.createNotificationChannels(
+            listOf(callsChannel, ongoingCallChannel, sipChannel, msgChannel, backupChannel)
+        )
     }
 
     companion object {
         const val CHANNEL_CALLS = "nihad_calls"
+        const val CHANNEL_ONGOING_CALL = "nihad_ongoing_call"
         const val CHANNEL_SIP = "nihad_sip"
         const val CHANNEL_MESSAGES = "nihad_messages"
         const val CHANNEL_BACKUP = "nihad_backup"
