@@ -12,10 +12,12 @@ import com.example.domain.model.ContactItem
 import com.example.domain.model.SipAccount
 import com.example.domain.model.SpeedDialEntry
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -43,11 +45,10 @@ class ContactsViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val _query = MutableStateFlow("")
-    private val _contacts = MutableStateFlow<List<ContactItem>>(emptyList())
 
     val uiState: StateFlow<ContactsUiState> = combine(
         _query,
-        _contacts,
+        callRepository.contactsFlow,
         callRepository.speedDialsFlow,
         callRepository.blockedNumbersFlow,
         sipRepository.accountsFlow,
@@ -105,15 +106,18 @@ class ContactsViewModel @Inject constructor(
             liveQueryLookup = liveLookup,
             autoBlockSpamEnabled = settings.autoBlockSpamEnabled
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ContactsUiState())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ContactsUiState())
 
     init {
-        loadContacts()
+        viewModelScope.launch {
+            callRepository.loadDeviceContacts(forceRefresh = false)
+        }
     }
 
     fun loadContacts() {
         viewModelScope.launch {
-            _contacts.value = callRepository.loadDeviceContacts()
+            callRepository.loadDeviceContacts(forceRefresh = true)
         }
     }
 

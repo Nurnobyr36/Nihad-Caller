@@ -14,12 +14,14 @@ import com.example.domain.model.SipAccount
 import com.example.domain.model.SmsCategoryFilter
 import com.example.service.telecom.DualSimHelper
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -87,7 +89,8 @@ class MessagesViewModel @Inject constructor(
             isDefaultSmsApp = dualSimHelper.isDefaultSmsApp(),
             statusMessage = statusMsg
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MessagesUiState())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MessagesUiState())
 
     init {
         syncMessages()

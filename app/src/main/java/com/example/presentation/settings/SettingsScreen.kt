@@ -27,21 +27,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CloudDone
-import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.PhoneAndroid
-import androidx.compose.material.icons.filled.PhoneInTalk
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Restore
-import androidx.compose.material.icons.filled.Route
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.SettingsVoice
-import androidx.compose.material.icons.filled.SystemUpdate
+import com.example.ui.theme.AppIcons
+import com.example.ui.theme.appStrings
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -102,6 +92,7 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val strings = appStrings()
     val context = LocalContext.current
     val activity = context as? Activity
 
@@ -150,7 +141,7 @@ fun SettingsScreen(
     ) {
         // 1. Default Phone & SMS Roles
         item {
-            SettingsCard(title = "System Phone & SMS Roles", icon = Icons.Default.PhoneAndroid) {
+            SettingsCard(title = strings.rolesSectionTitle, icon = AppIcons.PhoneAndroid) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -160,14 +151,14 @@ fun SettingsScreen(
                         enabled = !state.isDefaultDialer,
                         modifier = Modifier.weight(1f).testTag("settings_role_dialer_btn")
                     ) {
-                        Text(if (state.isDefaultDialer) "Default Dialer ✓" else "Set Dialer")
+                        Text(if (state.isDefaultDialer) strings.defaultDialerDone else strings.setDialerBtn)
                     }
                     OutlinedButton(
                         onClick = { onRequestRole(RoleManager.ROLE_SMS) },
                         enabled = !state.isDefaultSms,
                         modifier = Modifier.weight(1f).testTag("settings_role_sms_btn")
                     ) {
-                        Text(if (state.isDefaultSms) "Default SMS ✓" else "Set SMS App")
+                        Text(if (state.isDefaultSms) strings.defaultSmsDone else strings.setSmsBtn)
                     }
                 }
             }
@@ -176,8 +167,8 @@ fun SettingsScreen(
         // 2. Unified AmarIP & Multi-Account SIP Manager
         item {
             SettingsCard(
-                title = "AmarIP & SIP VoIP Accounts",
-                icon = Icons.Default.SettingsVoice,
+                title = strings.sipAccountsTitle,
+                icon = AppIcons.SettingsVoice,
                 trailing = {
                     Row {
                         IconButton(onClick = { viewModel.refreshAllBalances() }) {
@@ -210,7 +201,7 @@ fun SettingsScreen(
                         shape = CircleShape,
                         modifier = Modifier.weight(1f).testTag("settings_amarip_portal_btn")
                     ) {
-                        Icon(Icons.Default.Language, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(AppIcons.Language, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("AmarIP Portal")
                     }
@@ -220,7 +211,7 @@ fun SettingsScreen(
 
                 if (state.sipAccounts.isEmpty()) {
                     Text(
-                        "No SIP accounts configured. Tap 'AmarIP SIP Login' or '+' to add any UDP/TCP/TLS VoIP account.",
+                        "No SIP accounts",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -292,8 +283,8 @@ fun SettingsScreen(
         // 3. Prefix Auto-Routing Rules
         item {
             SettingsCard(
-                title = "Prefix Auto-Routing Rules",
-                icon = Icons.Default.Route,
+                title = strings.routingRulesTitle,
+                icon = AppIcons.Route,
                 trailing = {
                     IconButton(onClick = { showAddRule = true }, modifier = Modifier.testTag("add_routing_rule_btn")) {
                         Icon(Icons.Default.Add, contentDescription = "Add rule")
@@ -302,7 +293,7 @@ fun SettingsScreen(
             ) {
                 if (state.routingRules.isEmpty()) {
                     Text(
-                        "Route prefixes (e.g. +44 -> SIP) automatically when dialing.",
+                        "Example: +44 → SIP",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -325,7 +316,7 @@ fun SettingsScreen(
 
         // 4. Smart Call Recording & Vault Security
         item {
-            SettingsCard(title = "Auto Call Recording & Vault", icon = Icons.Default.Security) {
+            SettingsCard(title = strings.recordingVaultTitle, icon = AppIcons.Security) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -382,14 +373,7 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Block Unknown / Private Numbers", fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "নম্বর লুকানো বা Private কল অটোমেটিক ব্লক করবে",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Text("Block Unknown / Private", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     Switch(
                         checked = state.settings.blockUnknownPrivateCalls,
                         onCheckedChange = { viewModel.setBlockUnknownPrivateCalls(it) },
@@ -414,7 +398,7 @@ fun SettingsScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = TealPulse),
                         modifier = Modifier.testTag("save_blocked_prefixes_btn")
                     ) {
-                        Text("Save", color = Color.Black, fontWeight = FontWeight.Bold)
+                        Text(strings.saveBtn, color = Color.Black, fontWeight = FontWeight.Bold)
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -424,9 +408,9 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("DND Quiet Hours (Silence Non-Contacts)", fontWeight = FontWeight.SemiBold)
+                        Text("DND Quiet Hours", fontWeight = FontWeight.SemiBold)
                         Text(
-                            "নির্দিষ্ট সময়ে অপরিচিত কলের রিং সাইলেন্ট থাকবে (%02d:00–%02d:00)".format(
+                            "%02d:00–%02d:00".format(
                                 state.settings.dndStartHour,
                                 state.settings.dndEndHour
                             ),
@@ -466,80 +450,52 @@ fun SettingsScreen(
 
         // 4b. Smart Call Alerts, Busy Auto-SMS Reply, AmarIP Prefix & Fake Call Test
         item {
-            SettingsCard(title = "Smart Call Alerts, Auto-Reply & Tools", icon = Icons.Default.PhoneInTalk) {
+            SettingsCard(title = strings.smartAlertsToolsTitle, icon = AppIcons.PhoneInTalk) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Caller Name Announcer (Voice TTS)", fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "ইনকামিং কল এলে কলারের নাম বা নম্বর ভয়েসে বলে দেবে",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Text("Caller Name Announcer", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     Switch(
                         checked = state.settings.callerNameAnnouncerEnabled,
                         onCheckedChange = { viewModel.setCallerNameAnnouncer(it) },
                         modifier = Modifier.testTag("caller_announcer_switch")
                     )
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Flashlight Blink on Incoming Call", fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "কল এলে ফোনের পেছনের ফ্ল্যাশ লাইট ব্লিংক করবে",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Text("Flashlight Blink on Call", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     Switch(
                         checked = state.settings.flashOnCallEnabled,
                         onCheckedChange = { viewModel.setFlashOnCall(it) },
                         modifier = Modifier.testTag("flash_on_call_switch")
                     )
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Flip Phone to Silence Call", fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "ইনকামিং কল এলে ফোন উল্টে রাখলে রিং সাইলেন্ট হবে (শুধু রিংয়ের সময় সেন্সর চালু হয়)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Text("Flip to Silence", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     Switch(
                         checked = state.settings.flipToSilenceEnabled,
                         onCheckedChange = { viewModel.setFlipToSilenceEnabled(it) },
                         modifier = Modifier.testTag("flip_to_silence_switch")
                     )
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Busy Auto-SMS Reply on Declined Call", fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "কল কেটে দিলে নিচের মেসেজ অটোমেটিক SMS চলে যাবে",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Text("Busy Auto-SMS Reply", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     Switch(
                         checked = state.settings.autoReplyBusyEnabled,
                         onCheckedChange = { viewModel.setAutoReplyBusy(it, autoReplyDraft) },
@@ -555,7 +511,7 @@ fun SettingsScreen(
                     OutlinedTextField(
                         value = autoReplyDraft,
                         onValueChange = { autoReplyDraft = it },
-                        label = { Text("Auto-Reply SMS Message") },
+                        label = { Text("Auto-Reply SMS") },
                         singleLine = true,
                         modifier = Modifier.weight(1f).testTag("auto_reply_message_input")
                     )
@@ -564,7 +520,7 @@ fun SettingsScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = TealPulse),
                         modifier = Modifier.testTag("save_auto_reply_msg_btn")
                     ) {
-                        Text("Save", color = Color.Black, fontWeight = FontWeight.Bold)
+                        Text(strings.saveBtn, color = Color.Black, fontWeight = FontWeight.Bold)
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -576,7 +532,7 @@ fun SettingsScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("AmarIP Smart Prefix (01... → 8801...)", fontWeight = FontWeight.SemiBold)
                         Text(
-                            "AmarIP SIP কলে লোকাল 01XXXXXXXXX নম্বরে অটো 88 যোগ করবে",
+                            "Auto 88 for 01XXXXXXXXX",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -595,7 +551,7 @@ fun SettingsScreen(
                     },
                     modifier = Modifier.fillMaxWidth().testTag("settings_test_fake_call_btn")
                 ) {
-                    Icon(Icons.Default.PhoneInTalk, contentDescription = null, modifier = Modifier.size(16.dp), tint = TealPulse)
+                    Icon(AppIcons.PhoneInTalk, contentDescription = null, modifier = Modifier.size(16.dp), tint = TealPulse)
                     Spacer(Modifier.width(6.dp))
                     Text("Test Fake Incoming Call (5s Delay)", color = TealPulse, fontWeight = FontWeight.Bold)
                 }
@@ -608,7 +564,7 @@ fun SettingsScreen(
 
         // 5. Adaptive Theme & App Language Switcher
         item {
-            SettingsCard(title = "Appearance, AMOLED & Language", icon = Icons.Default.Palette) {
+            SettingsCard(title = strings.appearanceLanguageTitle, icon = AppIcons.Palette) {
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -656,10 +612,10 @@ fun SettingsScreen(
 
         // 6. Local File Backup & Restore (Phone Storage or Google Drive via System Picker)
         item {
-            SettingsCard(title = "Backup & Restore (JSON File)", icon = Icons.Default.CloudUpload) {
+            SettingsCard(title = strings.backupRestoreTitle, icon = AppIcons.CloudUpload) {
                 Text(
-                    text = "লগইন ছাড়াই আপনার Call Logs, Messages, SIP Accounts, Blocklist ও Sticky Notes একটি JSON ফাইলে ফোনে বা Google Drive-এ সেভ ও রিস্টোর করুন।",
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = "Export or restore JSON backup",
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 state.settings.lastBackupMillis?.let { ts ->
@@ -706,9 +662,9 @@ fun SettingsScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = TealPulse),
                         modifier = Modifier.weight(1f).testTag("local_backup_export_btn")
                     ) {
-                        Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.Black)
+                        Icon(AppIcons.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.Black)
                         Spacer(Modifier.width(6.dp))
-                        Text("Export Backup", color = Color.Black, fontWeight = FontWeight.Bold)
+                        Text(strings.exportBackupBtn, color = Color.Black, fontWeight = FontWeight.Bold)
                     }
 
                     OutlinedButton(
@@ -717,9 +673,9 @@ fun SettingsScreen(
                         },
                         modifier = Modifier.weight(1f).testTag("local_backup_import_btn")
                     ) {
-                        Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(AppIcons.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Restore File")
+                        Text(strings.restoreFileBtn)
                     }
                 }
             }
@@ -727,21 +683,15 @@ fun SettingsScreen(
 
         // 7. GitHub In-App Auto-Update System
         item {
-            SettingsCard(title = "In-App Auto-Update (GitHub)", icon = Icons.Default.SystemUpdate) {
+            SettingsCard(title = strings.autoUpdateTitle, icon = AppIcons.SystemUpdate) {
                 Text(
-                    "Installed Version: v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                    "Version: v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
                     fontFamily = JetBrainsMonoFamily,
                     color = TealPulse,
                     fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Spacer(Modifier.height(6.dp))
-                Text(
-                    "AI Studio থেকে GitHub-এ পুশ করলে এই Repo থেকে ফোনের অ্যাপ অটোমেটিক নতুন APK আপডেট চেক ও ডাউনলোড করবে।",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -791,7 +741,7 @@ fun SettingsScreen(
                         viewModel.checkRemoteUpdate(remoteUrlDraft)
                     },
                     modifier = Modifier.fillMaxWidth().testTag("check_remote_update_btn")
-                ) { Text("Check GitHub Update Now") }
+                ) { Text(strings.checkUpdateNowBtn) }
 
                 when (val upd = state.updateState) {
                     is UpdateCheckState.Checking -> {

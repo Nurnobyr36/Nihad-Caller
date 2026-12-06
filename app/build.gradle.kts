@@ -18,8 +18,8 @@ android {
     applicationId = "com.aistudio.nihadcaller.xkmqzp"
     minSdk = 24
     targetSdk = 36
-    versionCode = 117
-    versionName = "1.1.7"
+    versionCode = 119
+    versionName = "1.1.9"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -87,7 +87,7 @@ dependencies {
   // implementation(platform(libs.firebase.bom))
   implementation(libs.androidx.activity.compose)
   implementation(libs.androidx.compose.material.icons.core)
-  implementation(libs.androidx.compose.material.icons.extended)
+  // implementation(libs.androidx.compose.material.icons.extended)
   implementation(libs.androidx.compose.material3)
   implementation(libs.androidx.compose.material3.window.size)
   implementation(libs.androidx.compose.ui)

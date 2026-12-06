@@ -36,18 +36,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.BluetoothAudio
 import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.CallEnd
-import androidx.compose.material.icons.filled.Dialpad
-import androidx.compose.material.icons.filled.FiberManualRecord
-import androidx.compose.material.icons.filled.Hd
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.MicOff
-import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import com.example.ui.theme.AppIcons
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
@@ -310,7 +302,7 @@ fun InCallScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Hd,
+                                    imageVector = AppIcons.Hd,
                                     contentDescription = "HD Voice",
                                     tint = EmeraldRegistered,
                                     modifier = Modifier.size(16.dp)
@@ -398,23 +390,26 @@ fun InCallScreen(
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     maxLines = 2
                 )
-                Spacer(Modifier.height(4.dp))
                 val subtitleText = buildString {
                     if (resolvedName != null && resolvedName != cleanNumber) {
                         append(cleanNumber)
-                    } else {
-                        append("Unknown Number")
                     }
                     val op = callerId?.operatorOrRegion.orEmpty()
-                    if (op.isNotBlank()) append(" · $op")
+                    if (op.isNotBlank()) {
+                        if (isNotEmpty()) append(" · ")
+                        append(op)
+                    }
                 }
-                Text(
-                    text = subtitleText,
-                    fontFamily = JetBrainsMonoFamily,
-                    color = Color(0xFFD8E6F3),
-                    fontSize = 15.sp,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                )
+                if (subtitleText.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = subtitleText,
+                        fontFamily = JetBrainsMonoFamily,
+                        color = Color(0xFFD8E6F3),
+                        fontSize = 15.sp,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                }
 
                 if (callerId != null) {
                     Spacer(Modifier.height(8.dp))
@@ -481,7 +476,7 @@ fun InCallScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                Icons.Default.FiberManualRecord,
+                                AppIcons.FiberManualRecord,
                                 contentDescription = "Recording status",
                                 tint = if (state.isRecording) CrimsonRecord else TealPulse,
                                 modifier = Modifier.size(12.dp)
@@ -642,28 +637,28 @@ fun InCallScreen(
                             horizontalArrangement = Arrangement.SpaceEvenly
                         ) {
                             InCallActionTile(
-                                icon = if (state.isMuted) Icons.Default.MicOff else Icons.Default.Mic,
+                                icon = if (state.isMuted) AppIcons.MicOff else AppIcons.Mic,
                                 label = if (state.isMuted) "Unmute" else "Mute",
                                 active = state.isMuted,
                                 tag = "incall_mute_btn",
                                 onClick = onToggleMute
                             )
                             InCallActionTile(
-                                icon = Icons.AutoMirrored.Filled.VolumeUp,
+                                icon = AppIcons.VolumeUp,
                                 label = "Speaker",
                                 active = state.audioRoute == AudioRoute.SPEAKER,
                                 tag = "incall_speaker_btn",
                                 onClick = onToggleSpeaker
                             )
                             InCallActionTile(
-                                icon = Icons.Default.BluetoothAudio,
+                                icon = AppIcons.BluetoothAudio,
                                 label = "Bluetooth",
                                 active = state.audioRoute == AudioRoute.BLUETOOTH,
                                 tag = "incall_bluetooth_btn",
                                 onClick = onToggleBluetooth
                             )
                             InCallActionTile(
-                                icon = Icons.Default.Dialpad,
+                                icon = AppIcons.Dialpad,
                                 label = "Keypad",
                                 active = showDtmf,
                                 tag = "incall_keypad_btn",
@@ -675,14 +670,14 @@ fun InCallScreen(
                             horizontalArrangement = Arrangement.SpaceEvenly
                         ) {
                             InCallActionTile(
-                                icon = if (state.isHold) Icons.Default.PlayArrow else Icons.Default.Pause,
+                                icon = if (state.isHold) Icons.Default.PlayArrow else AppIcons.Pause,
                                 label = if (state.isHold) "Resume" else "Hold",
                                 active = state.isHold,
                                 tag = "incall_hold_btn",
                                 onClick = onToggleHold
                             )
                             InCallActionTile(
-                                icon = Icons.Default.FiberManualRecord,
+                                icon = AppIcons.FiberManualRecord,
                                 label = if (state.isRecording) "Stop Rec" else "Record",
                                 active = state.isRecording,
                                 activeTint = CrimsonRecord,
@@ -690,7 +685,7 @@ fun InCallScreen(
                                 onClick = onToggleRecord
                             )
                             InCallActionTile(
-                                icon = Icons.Default.CallEnd,
+                                icon = AppIcons.CallEnd,
                                 label = if (isSpamCall) "Spam ✓" else "Mark Spam",
                                 active = isSpamCall,
                                 activeTint = CrimsonRecord,
@@ -744,7 +739,7 @@ fun InCallScreen(
                                 .size(72.dp)
                                 .testTag("incall_decline_btn")
                         ) {
-                            Icon(Icons.Default.CallEnd, contentDescription = "Decline call", tint = Color.White, modifier = Modifier.size(32.dp))
+                            Icon(AppIcons.CallEnd, contentDescription = "Decline call", tint = Color.White, modifier = Modifier.size(32.dp))
                         }
 
                         FilledIconButton(
@@ -764,7 +759,7 @@ fun InCallScreen(
                                 .size(72.dp)
                                 .testTag("incall_hangup_btn")
                         ) {
-                            Icon(Icons.Default.CallEnd, contentDescription = "End call", tint = Color.White, modifier = Modifier.size(32.dp))
+                            Icon(AppIcons.CallEnd, contentDescription = "End call", tint = Color.White, modifier = Modifier.size(32.dp))
                         }
                     }
                 }

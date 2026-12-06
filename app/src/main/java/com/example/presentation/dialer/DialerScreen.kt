@@ -14,7 +14,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -45,29 +44,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Backspace
-import androidx.compose.material.icons.automirrored.filled.CallMade
-import androidx.compose.material.icons.automirrored.filled.CallMissed
-import androidx.compose.material.icons.automirrored.filled.CallReceived
-import androidx.compose.material.icons.automirrored.filled.Message
-import androidx.compose.material.icons.filled.AccountBalanceWallet
-import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Dialpad
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.FiberManualRecord
-import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PersonAdd
-import androidx.compose.material.icons.filled.PhoneInTalk
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.SimCard
-import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Warning
+import com.example.ui.theme.AppIcons
+import com.example.ui.theme.appStrings
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -95,7 +80,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -135,6 +119,7 @@ fun DialerScreen(
     viewModel: DialerViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val strings = appStrings()
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     var routeMenuExpanded by remember { mutableStateOf(false) }
@@ -202,7 +187,7 @@ fun DialerScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            Icons.Default.SimCard,
+                            AppIcons.SimCard,
                             contentDescription = sim.displayName,
                             tint = badgeColor,
                             modifier = Modifier.size(14.dp)
@@ -251,7 +236,7 @@ fun DialerScreen(
                         )
                         Spacer(Modifier.width(6.dp))
                         Icon(
-                            Icons.Default.AccountBalanceWallet,
+                            AppIcons.AccountBalanceWallet,
                             contentDescription = "SIP Balance",
                             tint = if (lowBal) AmberSim2 else TealPulse,
                             modifier = Modifier.size(14.dp)
@@ -309,7 +294,7 @@ fun DialerScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        Icons.Default.Language,
+                        AppIcons.Language,
                         contentDescription = "AmarIP Login",
                         tint = TealPulse,
                         modifier = Modifier.size(14.dp)
@@ -338,7 +323,7 @@ fun DialerScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "⚡ USSD / Tools",
+                        text = strings.smartToolsChip,
                         style = MaterialTheme.typography.labelLarge,
                         color = AmberSim2,
                         maxLines = 1
@@ -366,7 +351,7 @@ fun DialerScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Set Nihad Caller as Default Dialer for In-Call UI & Dual SIM",
+                        text = strings.setDefaultDialer,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f)
@@ -375,7 +360,7 @@ fun DialerScreen(
                         onClick = { onRequestDefaultDialer(RoleManager.ROLE_DIALER) },
                         modifier = Modifier.testTag("set_default_dialer_btn")
                     ) {
-                        Text("Set Default", color = TealPulse, fontWeight = FontWeight.Bold)
+                        Text(strings.setDefaultBtn, color = TealPulse, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -419,7 +404,7 @@ fun DialerScreen(
                         modifier = Modifier.weight(1f)
                     )
                     TextButton(onClick = { showAmarIpLogin = true }) {
-                        Text("Fix Login")
+                        Text(strings.fixLogin)
                     }
                 }
             }
@@ -512,7 +497,7 @@ fun DialerScreen(
                                 modifier = Modifier.size(32.dp).testTag("live_caller_id_copy_btn")
                             ) {
                                 Icon(
-                                    Icons.Default.ContentCopy,
+                                    AppIcons.ContentCopy,
                                     contentDescription = "Copy Number",
                                     tint = cidColor,
                                     modifier = Modifier.size(16.dp)
@@ -556,7 +541,6 @@ fun DialerScreen(
                                 viewModel.placeCall(primaryNum, contact.name)
                             }
                         },
-                        modifier = Modifier.animateItem(),
                         label = {
                             Column {
                                 Text(contact.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -659,7 +643,7 @@ fun DialerScreen(
                                     viewModel.dismissPostCallSummary()
                                     onOpenChat(summary.number)
                                 },
-                                leadingIcon = { Icon(Icons.AutoMirrored.Filled.Message, contentDescription = null, modifier = Modifier.size(15.dp), tint = CobaltSignal) },
+                                leadingIcon = { Icon(AppIcons.Message, contentDescription = null, modifier = Modifier.size(15.dp), tint = CobaltSignal) },
                                 label = { Text("SMS") }
                             )
                             AssistChip(
@@ -668,7 +652,7 @@ fun DialerScreen(
                                         viewModel.showBanner("Copied: $it")
                                     }
                                 },
-                                leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp), tint = TealPulse) },
+                                leadingIcon = { Icon(AppIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp), tint = TealPulse) },
                                 label = { Text("Copy") }
                             )
                             if (summary.contactName.isNullOrBlank()) {
@@ -681,7 +665,7 @@ fun DialerScreen(
                                         )
                                         viewModel.dismissPostCallSummary()
                                     },
-                                    leadingIcon = { Icon(Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(15.dp), tint = EmeraldRegistered) },
+                                    leadingIcon = { Icon(AppIcons.PersonAdd, contentDescription = null, modifier = Modifier.size(15.dp), tint = EmeraldRegistered) },
                                     label = { Text("Save") }
                                 )
                             }
@@ -753,7 +737,7 @@ fun DialerScreen(
                         )
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            text = "Sync",
+                            text = strings.syncShort,
                             color = TealPulse,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp
@@ -772,7 +756,7 @@ fun DialerScreen(
                     verticalArrangement = Arrangement.Center
                 ) {
                     Icon(
-                        Icons.Default.PhoneInTalk,
+                        AppIcons.PhoneInTalk,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
                         modifier = Modifier.size(48.dp)
@@ -780,9 +764,9 @@ fun DialerScreen(
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = if (state.dialedNumber.isBlank() && state.selectedLogFilter == CallLogFilter.ALL) {
-                            "No recent calls"
+                            strings.noRecentCalls
                         } else {
-                            "No ${state.selectedLogFilter.label.lowercase()} calls found"
+                            "No ${state.selectedLogFilter.label.lowercase()} calls"
                         },
                         style = MaterialTheme.typography.titleMedium
                     )
@@ -795,7 +779,7 @@ fun DialerScreen(
                         ) {
                             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp), tint = TealPulse)
                             Spacer(Modifier.width(6.dp))
-                            Text("Sync Phone Call Log", color = TealPulse)
+                            Text(strings.syncPhoneCallLog, color = TealPulse)
                         }
                     }
                 }
@@ -822,7 +806,6 @@ fun DialerScreen(
                         )
                         SwipeToDismissBox(
                             state = swipeState,
-                            modifier = Modifier.animateItem(),
                             backgroundContent = {
                                 val isCall = swipeState.dismissDirection == SwipeToDismissBoxValue.StartToEnd
                                 val isMsg = swipeState.dismissDirection == SwipeToDismissBoxValue.EndToStart
@@ -845,9 +828,9 @@ fun DialerScreen(
                                         Spacer(Modifier.width(6.dp))
                                         Text("Call", color = EmeraldRegistered, fontWeight = FontWeight.Bold)
                                     } else if (isMsg) {
-                                        Text("SMS", color = CobaltSignal, fontWeight = FontWeight.Bold)
+                                        Text(strings.smsAction, color = CobaltSignal, fontWeight = FontWeight.Bold)
                                         Spacer(Modifier.width(6.dp))
-                                        Icon(Icons.AutoMirrored.Filled.Message, contentDescription = null, tint = CobaltSignal)
+                                        Icon(AppIcons.Message, contentDescription = null, tint = CobaltSignal)
                                     }
                                 }
                             }
@@ -888,7 +871,7 @@ fun DialerScreen(
                         .padding(12.dp)
                         .testTag("show_keypad_fab")
                 ) {
-                    Icon(Icons.Default.Dialpad, contentDescription = "Show Dialpad")
+                    Icon(AppIcons.Dialpad, contentDescription = "Show Dialpad")
                 }
             }
         }
@@ -962,7 +945,7 @@ fun DialerScreen(
                                     .testTag("collapse_keypad_btn")
                             ) {
                                 Icon(
-                                    Icons.Default.ExpandMore,
+                                    Icons.Default.KeyboardArrowDown,
                                     contentDescription = "Hide keypad",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -1004,7 +987,7 @@ fun DialerScreen(
                                     .testTag("dialer_number_display")
                             ) {
                                 Text(
-                                    text = state.dialedNumber.ifBlank { "Enter or Paste number" },
+                                    text = state.dialedNumber.ifBlank { strings.enterNumberHint },
                                     fontFamily = JetBrainsMonoFamily,
                                     fontSize = if (state.dialedNumber.isBlank()) 15.sp else 26.sp,
                                     fontWeight = FontWeight.Bold,
@@ -1029,7 +1012,7 @@ fun DialerScreen(
                                         .testTag("dialer_copy_number_btn")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.ContentCopy,
+                                        imageVector = AppIcons.ContentCopy,
                                         contentDescription = "Copy number",
                                         tint = TealPulse,
                                         modifier = Modifier.size(18.dp)
@@ -1051,7 +1034,7 @@ fun DialerScreen(
                                         .testTag("dialer_paste_number_btn")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.ContentPaste,
+                                        imageVector = AppIcons.ContentPaste,
                                         contentDescription = "Paste number",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(18.dp)
@@ -1065,7 +1048,7 @@ fun DialerScreen(
                                 modifier = Modifier.size(36.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.Backspace,
+                                    imageVector = AppIcons.Backspace,
                                     contentDescription = "Quick backspace",
                                     tint = if (state.dialedNumber.isNotEmpty()) TealPulse
                                     else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f),
@@ -1153,7 +1136,7 @@ fun DialerScreen(
                                     horizontalArrangement = Arrangement.Center
                                 ) {
                                     Icon(
-                                        Icons.Default.SwapHoriz,
+                                        AppIcons.SwapHoriz,
                                         contentDescription = "Switch route",
                                         tint = routeColor,
                                         modifier = Modifier.size(18.dp)
@@ -1234,7 +1217,6 @@ fun DialerScreen(
                                     scaleX = callScale
                                     scaleY = callScale
                                 }
-                                .shadow(10.dp, RoundedCornerShape(20.dp), ambientColor = callColors.first(), spotColor = callColors.first())
                                 .clip(RoundedCornerShape(20.dp))
                                 .background(Brush.horizontalGradient(callColors))
                                 .clickable(
@@ -1300,7 +1282,7 @@ fun DialerScreen(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.Backspace,
+                                    imageVector = AppIcons.Backspace,
                                     contentDescription = "Backspace",
                                     tint = if (state.dialedNumber.isNotEmpty()) {
                                         MaterialTheme.colorScheme.onSurface
@@ -1543,22 +1525,16 @@ private fun SmoothDialKey(
         ),
         label = "key_scale_$digit"
     )
-    val bgColor by animateColorAsState(
-        targetValue = if (isPressed) {
-            TealPulse.copy(alpha = 0.24f)
-        } else {
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.62f)
-        },
-        label = "key_bg_$digit"
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (isPressed) {
-            TealPulse.copy(alpha = 0.75f)
-        } else {
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-        },
-        label = "key_border_$digit"
-    )
+    val bgColor = if (isPressed) {
+        TealPulse.copy(alpha = 0.24f)
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.62f)
+    }
+    val borderColor = if (isPressed) {
+        TealPulse.copy(alpha = 0.75f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    }
 
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -1618,9 +1594,9 @@ private fun CallLogRow(
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     val dirIcon = when (item.direction) {
-        CallDirection.INCOMING -> Icons.AutoMirrored.Filled.CallReceived
-        CallDirection.OUTGOING -> Icons.AutoMirrored.Filled.CallMade
-        CallDirection.MISSED, CallDirection.REJECTED, CallDirection.BLOCKED -> Icons.AutoMirrored.Filled.CallMissed
+        CallDirection.INCOMING -> AppIcons.CallReceived
+        CallDirection.OUTGOING -> AppIcons.CallMade
+        CallDirection.MISSED, CallDirection.REJECTED, CallDirection.BLOCKED -> AppIcons.CallMissed
     }
     val cid = item.callerIdProfile
     val isSpam = item.isSpam || cid?.isSpam == true
@@ -1760,7 +1736,7 @@ private fun CallLogRow(
                     )
                     if (item.hasRecording) {
                         Icon(
-                            Icons.Default.FiberManualRecord,
+                            AppIcons.FiberManualRecord,
                             contentDescription = "Recorded",
                             tint = CrimsonRecord,
                             modifier = Modifier.size(10.dp)
@@ -1800,7 +1776,7 @@ private fun CallLogRow(
                     onDismissRequest = { menuExpanded = false }
                 ) {
                     DropdownMenuItem(
-                        leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null, tint = TealPulse) },
+                        leadingIcon = { Icon(AppIcons.ContentCopy, contentDescription = null, tint = TealPulse) },
                         text = { Text("Copy Number", fontWeight = FontWeight.SemiBold) },
                         onClick = {
                             menuExpanded = false
@@ -1808,7 +1784,7 @@ private fun CallLogRow(
                         }
                     )
                     DropdownMenuItem(
-                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.Message, contentDescription = null, tint = CobaltSignal) },
+                        leadingIcon = { Icon(AppIcons.Message, contentDescription = null, tint = CobaltSignal) },
                         text = { Text("Send SMS / Chat") },
                         onClick = {
                             menuExpanded = false
@@ -1816,7 +1792,7 @@ private fun CallLogRow(
                         }
                     )
                     DropdownMenuItem(
-                        leadingIcon = { Icon(Icons.Default.Language, contentDescription = null, tint = EmeraldRegistered) },
+                        leadingIcon = { Icon(AppIcons.Language, contentDescription = null, tint = EmeraldRegistered) },
                         text = { Text("WhatsApp Direct", color = EmeraldRegistered, fontWeight = FontWeight.SemiBold) },
                         onClick = {
                             menuExpanded = false
@@ -1825,7 +1801,7 @@ private fun CallLogRow(
                     )
                     if (item.contactName.isNullOrBlank()) {
                         DropdownMenuItem(
-                            leadingIcon = { Icon(Icons.Default.PersonAdd, contentDescription = null, tint = TealPulse) },
+                            leadingIcon = { Icon(AppIcons.PersonAdd, contentDescription = null, tint = TealPulse) },
                             text = { Text("Save Contact") },
                             onClick = {
                                 menuExpanded = false
@@ -1842,7 +1818,7 @@ private fun CallLogRow(
                         }
                     )
                     DropdownMenuItem(
-                        leadingIcon = { Icon(Icons.Default.Block, contentDescription = null, tint = CrimsonRecord) },
+                        leadingIcon = { Icon(AppIcons.Block, contentDescription = null, tint = CrimsonRecord) },
                         text = { Text("Block Number") },
                         onClick = {
                             menuExpanded = false

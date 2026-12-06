@@ -39,7 +39,9 @@ class SmsStatusReceiver : BroadcastReceiver() {
                     val pending = goAsync()
                     CoroutineScope(Dispatchers.IO).launch {
                         try {
-                            messageDao.markThreadRead(address)
+                            messageDao.markThreadReadVariants(
+                                com.example.data.repository.MessagingRepository.addressVariants(address)
+                            )
                         } finally {
                             pending.finish()
                         }
@@ -57,7 +59,9 @@ class SmsStatusReceiver : BroadcastReceiver() {
                     val pending = goAsync()
                     CoroutineScope(Dispatchers.IO).launch {
                         try {
-                            messageDao.markThreadRead(address)
+                            messageDao.markThreadReadVariants(
+                                com.example.data.repository.MessagingRepository.addressVariants(address)
+                            )
                         } finally {
                             pending.finish()
                         }

@@ -64,7 +64,7 @@ class CallerIdRepository @Inject constructor(
         }
 
         // 3. Check if blocked as spam
-        val isBlocked = blockedNumberDao.isBlocked(norm)
+        val isBlocked = blockedNumberDao.isBlockedAny(MessagingRepository.addressVariants(clean))
         if (isBlocked) {
             return CallerIdProfile(
                 normalizedNumber = norm,

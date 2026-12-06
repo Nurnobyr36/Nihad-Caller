@@ -22,10 +22,11 @@ object MessageNotificationHelper {
         sender: String,
         body: String,
         channel: MessageChannel,
-        otp: String?
+        otp: String?,
+        preResolvedContactName: String? = null
     ) {
         val cleanSender = sender.ifBlank { "Unknown" }
-        val contactName = resolveContactName(context, cleanSender)
+        val contactName = preResolvedContactName ?: resolveContactName(context, cleanSender)
         val displayTitle = contactName ?: cleanSender
         val bigTitle = if (contactName != null && contactName != cleanSender) {
             "$contactName ($cleanSender)"
@@ -100,7 +101,7 @@ object MessageNotificationHelper {
         context.getSystemService(NotificationManager::class.java)?.notify(notifId, builder.build())
     }
 
-    private fun resolveContactName(context: Context, rawAddress: String): String? {
+    internal fun resolveContactName(context: Context, rawAddress: String): String? {
         if (rawAddress.isBlank() || rawAddress.equals("Unknown", ignoreCase = true)) return null
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
             return null

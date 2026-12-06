@@ -140,11 +140,17 @@ interface BlockedNumberDao {
     @Query("SELECT EXISTS(SELECT 1 FROM blocked_numbers WHERE number = :normalizedNumber)")
     suspend fun isBlocked(normalizedNumber: String): Boolean
 
+    @Query("SELECT EXISTS(SELECT 1 FROM blocked_numbers WHERE number IN (:variants))")
+    suspend fun isBlockedAny(variants: List<String>): Boolean
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun blockNumber(entity: BlockedNumberEntity)
 
     @Query("DELETE FROM blocked_numbers WHERE number = :number")
     suspend fun unblockNumber(number: String)
+
+    @Query("DELETE FROM blocked_numbers WHERE number IN (:variants)")
+    suspend fun unblockNumberVariants(variants: List<String>)
 }
 
 @Dao

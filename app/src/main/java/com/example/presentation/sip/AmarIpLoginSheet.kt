@@ -28,12 +28,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PhoneInTalk
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
+import com.example.ui.theme.AppIcons
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -117,7 +114,7 @@ fun AmarIpSipLoginDialog(
                         .background(Brush.linearGradient(listOf(TealPulse, EmeraldRegistered)))
                 ) {
                     Icon(
-                        Icons.Default.PhoneInTalk,
+                        AppIcons.PhoneInTalk,
                         contentDescription = null,
                         tint = Color.White,
                         modifier = Modifier.size(20.dp)
@@ -161,7 +158,7 @@ fun AmarIpSipLoginDialog(
                                 onClick = onOpenWebPortal,
                                 modifier = Modifier.testTag("amarip_open_portal_btn")
                             ) {
-                                Icon(Icons.Default.Language, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(AppIcons.Language, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("Portal")
                             }
@@ -219,7 +216,7 @@ fun AmarIpSipLoginDialog(
                     trailingIcon = {
                         IconButton(onClick = { passwordVisible = !passwordVisible }) {
                             Icon(
-                                imageVector = if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                imageVector = if (passwordVisible) AppIcons.VisibilityOff else AppIcons.Visibility,
                                 contentDescription = "Toggle password"
                             )
                         }
@@ -391,7 +388,7 @@ fun AmarIpWebPortalDialog(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Default.Language, contentDescription = null, tint = TealPulse)
+                        Icon(AppIcons.Language, contentDescription = null, tint = TealPulse)
                         Spacer(Modifier.width(8.dp))
                         Column {
                             Text(currentTitle, style = MaterialTheme.typography.titleMedium, maxLines = 1)

@@ -93,6 +93,7 @@ class CallStateOrchestrator @Inject constructor(
     val recordingStatusNote: StateFlow<String?> = smartCallRecorder.recordingStatusNote
 
     private val telecomCalls = mutableListOf<Call>()
+    private val telecomCallTokens = java.util.IdentityHashMap<Call, String>()
     private var currentTelecomCall: Call? = null
     private var inCallServiceRef: InCallService? = null
     private var timerJob: Job? = null
@@ -111,7 +112,8 @@ class CallStateOrchestrator @Inject constructor(
                         val profile = callerIdRepository.lookupNumber(event.remoteNumber, fallbackContactName = contactName)
                         val isPrivateOrUnknown = !isRealPhoneNumber(event.remoteNumber)
                         val prefixBlocked = isPrefixBlocked(event.remoteNumber, settings.blockedPrefixesCsv)
-                        val blocked = (isRealPhoneNumber(event.remoteNumber) && blockedNumberDao.isBlocked(normalize(event.remoteNumber))) ||
+                        val blocked = (isRealPhoneNumber(event.remoteNumber) &&
+                            blockedNumberDao.isBlockedAny(MessagingRepository.addressVariants(event.remoteNumber))) ||
                             (settings.autoBlockSpamEnabled && profile?.isSpam == true && profile.spamScore >= 80) ||
                             prefixBlocked ||
                             (settings.blockUnknownPrivateCalls && isPrivateOrUnknown)
@@ -469,7 +471,7 @@ class CallStateOrchestrator @Inject constructor(
                 callerIdRepository.lookupNumber(number, fallbackContactName = resolvedName)
             } else null
             val shouldBlock = (hasRealNumber && (
-                blockedNumberDao.isBlocked(normalize(number)) ||
+                blockedNumberDao.isBlockedAny(MessagingRepository.addressVariants(number)) ||
                     isPrefixBlocked(number, settings.blockedPrefixesCsv) ||
                     (settings.autoBlockSpamEnabled && profile?.isSpam == true && profile.spamScore >= 80)
                 )) || (settings.blockUnknownPrivateCalls && !hasRealNumber)
@@ -530,6 +532,7 @@ class CallStateOrchestrator @Inject constructor(
     fun onTelecomCallRemoved(call: Call) {
         call.unregisterCallback(telecomCallback)
         telecomCalls.remove(call)
+        telecomCallTokens.remove(call)
         val remaining = telecomCalls.firstOrNull { getTelecomCallState(it) != Call.STATE_DISCONNECTED }
         if (currentTelecomCall == call) {
             if (remaining != null) {
@@ -637,9 +640,10 @@ class CallStateOrchestrator @Inject constructor(
         val canMerge = secondaryCall != null && !isSecRinging &&
             ((call.details?.callCapabilities ?: 0) and Call.Details.CAPABILITY_MERGE_CONFERENCE) != 0
 
-        val isSameCall = existing?.callId == "tel_${number}_$creationTime"
+        val callToken = telecomCallTokens.getOrPut(call) { "tel_${System.nanoTime()}" }
+        val isSameCall = existing?.callId == callToken
         _activeCall.value = ActiveCallState(
-            callId = "tel_${number}_$creationTime",
+            callId = callToken,
             number = number,
             contactName = resolvedContactName,
             transport = transport,
@@ -946,10 +950,25 @@ class CallStateOrchestrator @Inject constructor(
         _activeCall.value = call.copy(isMuted = next)
     }
 
+    fun onTelecomAudioStateChanged(audioState: CallAudioState?) {
+        val state = audioState ?: return
+        val current = _activeCall.value ?: return
+        if (current.transport == CallTransport.SIP) return
+        val mappedRoute = when (state.route) {
+            CallAudioState.ROUTE_SPEAKER -> AudioRoute.SPEAKER
+            CallAudioState.ROUTE_BLUETOOTH -> AudioRoute.BLUETOOTH
+            else -> AudioRoute.EARPIECE
+        }
+        _activeCall.value = current.copy(
+            isMuted = state.isMuted,
+            audioRoute = mappedRoute
+        )
+    }
+
     fun toggleSpeaker() {
         val call = _activeCall.value ?: return
         val nextRoute = if (call.audioRoute == AudioRoute.SPEAKER) AudioRoute.EARPIECE else AudioRoute.SPEAKER
-        if (inCallServiceRef != null) {
+        if (call.transport != CallTransport.SIP && inCallServiceRef != null) {
             val telecomRoute = if (nextRoute == AudioRoute.SPEAKER) CallAudioState.ROUTE_SPEAKER else CallAudioState.ROUTE_EARPIECE
             inCallServiceRef?.setAudioRoute(telecomRoute)
         } else {
@@ -967,7 +986,7 @@ class CallStateOrchestrator @Inject constructor(
     fun toggleBluetooth() {
         val call = _activeCall.value ?: return
         val nextRoute = if (call.audioRoute == AudioRoute.BLUETOOTH) AudioRoute.EARPIECE else AudioRoute.BLUETOOTH
-        if (inCallServiceRef != null) {
+        if (call.transport != CallTransport.SIP && inCallServiceRef != null) {
             val telecomRoute = if (nextRoute == AudioRoute.BLUETOOTH) CallAudioState.ROUTE_BLUETOOTH else CallAudioState.ROUTE_EARPIECE
             inCallServiceRef?.setAudioRoute(telecomRoute)
         } else {

@@ -49,7 +49,11 @@ import com.example.service.telecom.DualSimHelper
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -69,16 +73,35 @@ class CallRepository @Inject constructor(
     private val callerIdRepository: CallerIdRepository,
     private val appPreferences: com.example.data.local.prefs.AppPreferences
 ) {
+    private val _contactsFlow = MutableStateFlow<List<ContactItem>>(emptyList())
+    val contactsFlow: StateFlow<List<ContactItem>> = _contactsFlow.asStateFlow()
+
     val callLogsFlow: Flow<List<CallLogItem>> = kotlinx.coroutines.flow.combine(
         callLogDao.observeAllCallLogs(),
-        callerIdRepository.directoryFlow
-    ) { list, directory ->
+        callerIdRepository.directoryFlow,
+        _contactsFlow
+    ) { list, directory, contacts ->
         val dirMap = directory.associateBy { it.normalizedNumber }
+        val contactMap = buildMap<String, String> {
+            contacts.forEach { contact ->
+                contact.phoneNumbers.forEach { num ->
+                    val key = canonicalPhoneKey(num)
+                    if (key.isNotBlank()) putIfAbsent(key, contact.name)
+                    val norm = CallerIdRepository.normalizeNumber(num)
+                    if (norm.isNotBlank()) putIfAbsent(norm, contact.name)
+                }
+            }
+        }
         list.map {
             val norm = CallerIdRepository.normalizeNumber(it.number)
+            val key = canonicalPhoneKey(it.number)
             val profile = dirMap[norm]
                 ?: (if (norm.length >= 11) dirMap[norm.takeLast(11)] else null)
-            val resolvedName = it.contactName?.takeIf { n -> n.isNotBlank() } ?: profile?.name
+            val deviceName = contactMap[key] ?: contactMap[norm]
+            val existingName = it.contactName?.takeIf { n ->
+                n.isNotBlank() && !n.equals("Unknown", ignoreCase = true)
+            }
+            val resolvedName = existingName ?: deviceName ?: profile?.name
             CallLogItem(
                 id = it.id,
                 number = it.number,
@@ -95,7 +118,7 @@ class CallRepository @Inject constructor(
                 callerIdProfile = profile
             )
         }
-    }
+    }.flowOn(Dispatchers.Default)
 
     val blockedNumbersFlow: Flow<List<BlockedNumber>> = blockedNumberDao.observeBlockedNumbers().map { list ->
         list.map { BlockedNumber(it.number, it.reason, it.isSpamReported, it.addedAtMillis) }
@@ -105,7 +128,10 @@ class CallRepository @Inject constructor(
         list.map { SpeedDialEntry(it.digit, it.name, it.number, it.preferredTransport, it.preferredSipAccountId) }
     }
 
-    suspend fun loadDeviceContacts(): List<ContactItem> = withContext(Dispatchers.IO) {
+    suspend fun loadDeviceContacts(forceRefresh: Boolean = true): List<ContactItem> = withContext(Dispatchers.IO) {
+        if (!forceRefresh && _contactsFlow.value.isNotEmpty()) {
+            return@withContext _contactsFlow.value
+        }
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
             return@withContext emptyList()
         }
@@ -144,7 +170,7 @@ class CallRepository @Inject constructor(
             }
         }
 
-        map.entries.map { (id, numbers) ->
+        val loaded = map.entries.map { (id, numbers) ->
             val name = names[id] ?: "Unknown"
             ContactItem(
                 id = id,
@@ -155,6 +181,8 @@ class CallRepository @Inject constructor(
                 t9Key = toT9Digits(name)
             )
         }
+        _contactsFlow.value = loaded
+        loaded
     }
 
     @SuppressLint("MissingPermission")
@@ -298,10 +326,14 @@ class CallRepository @Inject constructor(
     }
 
     suspend fun blockNumber(number: String, reason: String = "Spam / Blocked", spam: Boolean = true) {
-        blockedNumberDao.blockNumber(BlockedNumberEntity(number.replace(Regex("[^+0-9]"), ""), reason, spam))
+        val norm = CallerIdRepository.normalizeNumber(number)
+            .ifBlank { number.replace(Regex("[^+0-9]"), "") }
+        if (norm.isBlank()) return
+        blockedNumberDao.blockNumber(BlockedNumberEntity(norm, reason, spam))
     }
 
-    suspend fun unblockNumber(number: String) = blockedNumberDao.unblockNumber(number)
+    suspend fun unblockNumber(number: String) =
+        blockedNumberDao.unblockNumberVariants(MessagingRepository.addressVariants(number))
 
     suspend fun setSpeedDial(entry: SpeedDialEntry) {
         speedDialDao.upsertSpeedDial(
@@ -430,13 +462,23 @@ class MessagingRepository @Inject constructor(
     private val messageDao: MessageDao,
     private val dualSimHelper: DualSimHelper,
     private val sipEngineManager: SipEngineManager,
-    private val callerIdRepository: CallerIdRepository
+    private val callerIdRepository: CallerIdRepository,
+    private val callRepository: CallRepository
 ) {
     val threadsFlow: Flow<List<MessageThread>> = kotlinx.coroutines.flow.combine(
         messageDao.observeAllMessages(),
-        callerIdRepository.directoryFlow
-    ) { all, directory ->
+        callerIdRepository.directoryFlow,
+        callRepository.contactsFlow
+    ) { all, directory, contacts ->
         val dirMap = directory.associateBy { it.normalizedNumber }
+        val contactMap = buildMap<String, String> {
+            contacts.forEach { contact ->
+                contact.phoneNumbers.forEach { num ->
+                    val key = threadGroupKey(num)
+                    if (key.isNotBlank()) putIfAbsent(key, contact.name)
+                }
+            }
+        }
         all.groupBy { threadGroupKey(it.threadAddress) }.map { (groupKey, msgs) ->
             val sorted = msgs.sortedByDescending { it.timestampMillis }
             val latest = sorted.first()
@@ -444,7 +486,8 @@ class MessagingRepository @Inject constructor(
             val norm = CallerIdRepository.normalizeNumber(groupKey)
             val profile = dirMap[norm]
                 ?: (if (norm.length >= 11) dirMap[norm.takeLast(11)] else null)
-            val resolvedName = sorted.firstNotNullOfOrNull { it.contactName?.takeIf { n -> n.isNotBlank() } }
+            val resolvedName = contactMap[groupKey]
+                ?: sorted.firstNotNullOfOrNull { it.contactName?.takeIf { n -> n.isNotBlank() && !n.equals("Unknown", true) } }
                 ?: profile?.name
             MessageThread(
                 threadAddress = displayAddr,
@@ -457,7 +500,7 @@ class MessagingRepository @Inject constructor(
                 callerIdProfile = profile
             )
         }.sortedByDescending { it.lastTimestampMillis }
-    }
+    }.flowOn(Dispatchers.Default)
 
     fun observeThread(address: String): Flow<List<MessageItem>> =
         messageDao.observeThreadMessagesByVariants(addressVariants(address)).map { list ->
@@ -485,40 +528,6 @@ class MessagingRepository @Inject constructor(
     suspend fun cleanupOldOtps(olderThanHours: Long = 24L): Int {
         val cutoff = System.currentTimeMillis() - olderThanHours * 3_600_000L
         return messageDao.deleteOldOtpMessages(cutoff)
-    }
-
-    private fun threadGroupKey(rawAddress: String): String {
-        val trimmed = rawAddress.trim()
-        val digitsOnly = trimmed.filter { it.isDigit() }
-        if (digitsOnly.length < 7 || trimmed.any { it.isLetter() && !trimmed.startsWith("sip:", true) }) {
-            return trimmed
-        }
-        val norm = CallerIdRepository.normalizeNumber(trimmed)
-        return when {
-            norm.startsWith("8801") && norm.length == 13 -> "0${norm.drop(3)}"
-            norm.isNotEmpty() -> norm
-            else -> trimmed
-        }
-    }
-
-    private fun addressVariants(address: String): List<String> {
-        val trimmed = address.trim()
-        val norm = CallerIdRepository.normalizeNumber(trimmed)
-        val set = linkedSetOf(trimmed)
-        if (norm.isNotEmpty()) {
-            set.add(norm)
-            set.add("+$norm")
-            if (norm.startsWith("01") && norm.length == 11) {
-                set.add("88$norm")
-                set.add("+88$norm")
-            } else if (norm.startsWith("8801") && norm.length == 13) {
-                val local = "0${norm.drop(3)}"
-                set.add(local)
-                set.add("88$local")
-                set.add("+88$local")
-            }
-        }
-        return set.toList()
     }
 
     suspend fun sendMessage(
@@ -632,7 +641,7 @@ class MessagingRepository @Inject constructor(
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) {
             return@withContext
         }
-        val existing = messageDao.getAllMessagesOnce().map { "${it.threadAddress}_${it.timestampMillis}" }.toHashSet()
+        val existingByGroup = messageDao.getAllMessagesOnce().groupBy { threadGroupKey(it.threadAddress) }
         val toInsert = mutableListOf<MessageEntity>()
         runCatching {
             context.contentResolver.query(
@@ -653,8 +662,18 @@ class MessagingRepository @Inject constructor(
                     val addr = if (addrIdx >= 0) c.getString(addrIdx) else null
                     if (addr.isNullOrBlank()) continue
                     val ts = if (dateIdx >= 0) c.getLong(dateIdx) else continue
-                    if (existing.contains("${addr}_$ts")) continue
                     val body = if (bodyIdx >= 0) c.getString(bodyIdx).orEmpty() else ""
+                    val trimmedBody = body.trim()
+                    val groupKey = threadGroupKey(addr)
+                    val alreadyExists = existingByGroup[groupKey].orEmpty().any { ex ->
+                        ex.timestampMillis == ts ||
+                            (ex.body.trim() == trimmedBody && kotlin.math.abs(ex.timestampMillis - ts) <= 30_000L)
+                    } || toInsert.any { ins ->
+                        threadGroupKey(ins.threadAddress) == groupKey &&
+                            ins.body.trim() == trimmedBody &&
+                            kotlin.math.abs(ins.timestampMillis - ts) <= 30_000L
+                    }
+                    if (alreadyExists) continue
                     val type = if (typeIdx >= 0) c.getInt(typeIdx) else Telephony.Sms.MESSAGE_TYPE_INBOX
                     val sub = if (subIdx >= 0) c.getInt(subIdx) else -1
                     val isOut = type == Telephony.Sms.MESSAGE_TYPE_SENT
@@ -676,6 +695,42 @@ class MessagingRepository @Inject constructor(
             }
         }
         if (toInsert.isNotEmpty()) messageDao.insertAll(toInsert)
+    }
+
+    companion object {
+        fun threadGroupKey(rawAddress: String): String {
+            val trimmed = rawAddress.trim()
+            val digitsOnly = trimmed.filter { it.isDigit() }
+            if (digitsOnly.length < 7 || trimmed.any { it.isLetter() && !trimmed.startsWith("sip:", true) }) {
+                return trimmed
+            }
+            val norm = CallerIdRepository.normalizeNumber(trimmed)
+            return when {
+                norm.startsWith("8801") && norm.length == 13 -> "0${norm.drop(3)}"
+                norm.isNotEmpty() -> norm
+                else -> trimmed
+            }
+        }
+
+        fun addressVariants(address: String): List<String> {
+            val trimmed = address.trim()
+            val norm = CallerIdRepository.normalizeNumber(trimmed)
+            val set = linkedSetOf(trimmed)
+            if (norm.isNotEmpty()) {
+                set.add(norm)
+                set.add("+$norm")
+                if (norm.startsWith("01") && norm.length == 11) {
+                    set.add("88$norm")
+                    set.add("+88$norm")
+                } else if (norm.startsWith("8801") && norm.length == 13) {
+                    val local = "0${norm.drop(3)}"
+                    set.add(local)
+                    set.add("88$local")
+                    set.add("+88$local")
+                }
+            }
+            return set.toList()
+        }
     }
 }
 

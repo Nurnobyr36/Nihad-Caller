@@ -29,25 +29,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.AddComment
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.DoneAll
-import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
+import com.example.ui.theme.AppIcons
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -95,12 +90,19 @@ import com.example.ui.theme.appStrings
 fun MessagesScreen(
     onOpenThread: (String) -> Unit,
     onRequestDefaultSms: (String) -> Unit,
+    refreshTrigger: Int = 0,
     viewModel: MessagesViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val strings = appStrings()
     val context = LocalContext.current
     var showNewDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(refreshTrigger) {
+        if (refreshTrigger > 0) {
+            viewModel.syncMessages()
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -151,7 +153,7 @@ fun MessagesScreen(
                     onClick = { viewModel.cleanupOldOtps() },
                     leadingIcon = {
                         Icon(
-                            Icons.Default.DeleteSweep,
+                            AppIcons.DeleteSweep,
                             contentDescription = null,
                             modifier = Modifier.size(16.dp),
                             tint = AmberSim2
@@ -200,42 +202,34 @@ fun MessagesScreen(
                     border = BorderStroke(1.dp, CobaltSignal.copy(alpha = 0.45f)),
                     shape = RoundedCornerShape(16.dp)
                 ) {
-                    Column(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "Set as Default SMS app for Dual-SIM inbox & delivery reports",
+                            text = strings.setDefaultSms,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
                         )
-                        Text(
-                            text = "Android 14/15-এ SMS পারমিশন ব্লক দেখালে Set Default দিন অথবা App Info → ⋮ → Allow restricted settings অন করুন।",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
-                        ) {
-                            TextButton(
-                                onClick = {
-                                    runCatching {
-                                        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                            data = Uri.fromParts("package", context.packageName, null)
-                                        }
-                                        context.startActivity(intent)
+                        TextButton(
+                            onClick = {
+                                runCatching {
+                                    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                        data = Uri.fromParts("package", context.packageName, null)
                                     }
-                                },
-                                modifier = Modifier.testTag("open_app_info_sms_btn")
-                            ) { Text("App Info", color = AmberSim2) }
-                            TextButton(
-                                onClick = { onRequestDefaultSms(RoleManager.ROLE_SMS) },
-                                modifier = Modifier.testTag("set_default_sms_btn")
-                            ) { Text("Set Default SMS", color = TealPulse, fontWeight = FontWeight.Bold) }
-                        }
+                                    context.startActivity(intent)
+                                }
+                            },
+                            modifier = Modifier.testTag("open_app_info_sms_btn")
+                        ) { Text(strings.appInfoBtn, color = AmberSim2) }
+                        TextButton(
+                            onClick = { onRequestDefaultSms(RoleManager.ROLE_SMS) },
+                            modifier = Modifier.testTag("set_default_sms_btn")
+                        ) { Text(strings.setDefaultBtn, color = TealPulse, fontWeight = FontWeight.Bold) }
                     }
                 }
             }
@@ -248,14 +242,9 @@ fun MessagesScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    Icon(Icons.Default.Forum, contentDescription = null, modifier = Modifier.size(48.dp), tint = CobaltSignal)
+                    Icon(AppIcons.Forum, contentDescription = null, modifier = Modifier.size(48.dp), tint = CobaltSignal)
                     Spacer(Modifier.height(8.dp))
                     Text(strings.noMessagesYet, style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        strings.noMessagesSub,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             } else {
                 LazyColumn(
@@ -268,8 +257,7 @@ fun MessagesScreen(
                             onClick = { onOpenThread(thread.threadAddress) },
                             onCall = { viewModel.callParticipant(thread.threadAddress) },
                             onDelete = { viewModel.deleteThread(thread.threadAddress) },
-                            onCopyOtp = { otp -> copyToClipboard(context, otp) },
-                            modifier = Modifier.animateItem()
+                            onCopyOtp = { otp -> copyToClipboard(context, otp) }
                         )
                     }
                 }
@@ -284,7 +272,7 @@ fun MessagesScreen(
                 .padding(16.dp)
                 .testTag("new_message_fab")
         ) {
-            Icon(Icons.Default.AddComment, contentDescription = "New message")
+            Icon(AppIcons.AddComment, contentDescription = "New message")
         }
     }
 
@@ -292,7 +280,7 @@ fun MessagesScreen(
         var address by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showNewDialog = false },
-            title = { Text("New SMS / SIP Chat") },
+            title = { Text(strings.newChatTitle) },
             text = {
                 OutlinedTextField(
                     value = address,
@@ -309,10 +297,10 @@ fun MessagesScreen(
                         showNewDialog = false
                         onOpenThread(clean)
                     }
-                }) { Text("Open Chat") }
+                }) { Text(strings.openChatBtn) }
             },
             dismissButton = {
-                TextButton(onClick = { showNewDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { showNewDialog = false }) { Text(strings.cancelBtn) }
             }
         )
     }
@@ -471,7 +459,7 @@ private fun ThreadCard(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = "Copy OTP", tint = EmeraldRegistered, modifier = Modifier.size(15.dp))
+                        Icon(AppIcons.ContentCopy, contentDescription = "Copy OTP", tint = EmeraldRegistered, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(
                             text = "Copy OTP: $otp",
@@ -496,6 +484,14 @@ fun ChatThreadScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val messages by viewModel.observeThread(address).collectAsStateWithLifecycle(initialValue = emptyList())
     val context = LocalContext.current
+    val listState = rememberLazyListState()
+
+    val resolvedContactName = remember(state.threads, address) {
+        val key = com.example.data.repository.MessagingRepository.threadGroupKey(address)
+        state.threads.firstOrNull {
+            com.example.data.repository.MessagingRepository.threadGroupKey(it.threadAddress) == key
+        }?.contactName?.takeIf { it.isNotBlank() }
+    }
 
     var draft by remember { mutableStateOf("") }
     var selectedChannel by remember { mutableStateOf(MessageChannel.SMS_SIM_1) }
@@ -503,6 +499,12 @@ fun ChatThreadScreen(
 
     LaunchedEffect(address) {
         viewModel.markThreadRead(address)
+    }
+
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty()) {
+            listState.animateScrollToItem(messages.lastIndex)
+        }
     }
 
     LaunchedEffect(state.sipAccounts) {
@@ -522,8 +524,21 @@ fun ChatThreadScreen(
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                 }
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(address, style = MaterialTheme.typography.titleMedium)
-                    Text("Dual-Mode SMS & SIP IM", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        text = resolvedContactName ?: address,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (resolvedContactName != null && resolvedContactName != address) {
+                        Text(
+                            text = address,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 IconButton(
                     onClick = { viewModel.callParticipant(address) },
@@ -545,6 +560,7 @@ fun ChatThreadScreen(
 
         // Messages List
         LazyColumn(
+            state = listState,
             modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
             contentPadding = PaddingValues(vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -552,8 +568,7 @@ fun ChatThreadScreen(
             items(messages, key = { it.id }) { msg ->
                 ChatBubble(
                     msg = msg,
-                    onCopyOtp = { copyToClipboard(context, it) },
-                    modifier = Modifier.animateItem()
+                    onCopyOtp = { copyToClipboard(context, it) }
                 )
             }
         }
@@ -601,10 +616,11 @@ fun ChatThreadScreen(
                 Spacer(Modifier.height(8.dp))
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    val chatStrings = appStrings()
                     OutlinedTextField(
                         value = draft,
                         onValueChange = { draft = it },
-                        placeholder = { Text("Type message...") },
+                        placeholder = { Text(chatStrings.typeMessageHint) },
                         shape = RoundedCornerShape(22.dp),
                         modifier = Modifier
                             .weight(1f)
@@ -614,7 +630,7 @@ fun ChatThreadScreen(
                     IconButton(
                         onClick = {
                             if (draft.isNotBlank()) {
-                                viewModel.sendMessage(address, null, draft, selectedChannel, selectedSipId)
+                                viewModel.sendMessage(address, resolvedContactName, draft, selectedChannel, selectedSipId)
                                 draft = ""
                             }
                         },
@@ -684,10 +700,10 @@ private fun ChatBubble(
                     )
                     if (msg.isOutgoing) {
                         val tickIcon = when (msg.deliveryStatus) {
-                            MessageDeliveryStatus.SENDING -> Icons.Default.Schedule
+                            MessageDeliveryStatus.SENDING -> AppIcons.Schedule
                             MessageDeliveryStatus.SENT -> Icons.Default.Check
-                            MessageDeliveryStatus.DELIVERED -> Icons.Default.DoneAll
-                            MessageDeliveryStatus.FAILED -> Icons.Default.ErrorOutline
+                            MessageDeliveryStatus.DELIVERED -> AppIcons.DoneAll
+                            MessageDeliveryStatus.FAILED -> AppIcons.ErrorOutline
                             MessageDeliveryStatus.RECEIVED -> Icons.Default.Check
                         }
                         val tickTint = if (msg.deliveryStatus == MessageDeliveryStatus.FAILED) {
@@ -701,7 +717,7 @@ private fun ChatBubble(
                 msg.extractedOtp?.let { otp ->
                     Spacer(Modifier.height(6.dp))
                     TextButton(onClick = { onCopyOtp(otp) }, contentPadding = PaddingValues(0.dp)) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Icon(AppIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Copy OTP $otp", fontFamily = JetBrainsMonoFamily)
                     }

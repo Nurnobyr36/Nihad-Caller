@@ -15,11 +15,13 @@ import com.example.domain.model.SpeedDialEntry
 import com.example.service.telecom.CallStateOrchestrator
 import com.example.service.telecom.DualSimHelper
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -73,18 +75,18 @@ class DialerViewModel @Inject constructor(
     private val _dialedNumber = MutableStateFlow("")
     private val _selectedTransport = MutableStateFlow(CallTransport.SIM_1)
     private val _selectedSipId = MutableStateFlow<Long?>(null)
-    private val _contacts = MutableStateFlow<List<ContactItem>>(emptyList())
     private val _isRefreshingBalance = MutableStateFlow(false)
     private val _keypadExpanded = MutableStateFlow(true)
     private val _statusBanner = MutableStateFlow<String?>(null)
     private val _liveCallerId = MutableStateFlow<com.example.domain.model.CallerIdProfile?>(null)
     private val _selectedLogFilter = MutableStateFlow(CallLogFilter.ALL)
+    private val _rolesTick = MutableStateFlow(0)
 
     private val baseInputs = combine(
         _dialedNumber,
         _selectedTransport,
         _selectedSipId,
-        _contacts,
+        callRepository.contactsFlow,
         _keypadExpanded
     ) { num, tr, sipId, contacts, expanded ->
         Inputs(num, tr, sipId, contacts, expanded)
@@ -101,7 +103,8 @@ class DialerViewModel @Inject constructor(
         _liveCallerId,
         _selectedLogFilter,
         orchestrator.lastEndedCallSummary,
-        callerNotesStore.notesMap
+        callerNotesStore.notesMap,
+        _rolesTick
     ) { arr ->
         val inputs = arr[0] as Inputs
         @Suppress("UNCHECKED_CAST")
@@ -165,7 +168,7 @@ class DialerViewModel @Inject constructor(
             sipAccounts = sips,
             callLogs = logs,
             matchingContacts = matchedContacts,
-            matchingRecents = matchedLogs,
+            matchingRecents = matchedLogs.take(150),
             speedDials = speedDials,
             isRefreshingBalance = refreshing,
             isDefaultDialer = dualSimHelper.isDefaultDialer(),
@@ -176,7 +179,8 @@ class DialerViewModel @Inject constructor(
             postCallSummary = postCall,
             liveStickyNote = liveNote
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DialerUiState())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DialerUiState())
 
     init {
         refreshDeviceData()
@@ -194,7 +198,7 @@ class DialerViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            combine(_dialedNumber, _contacts, callerIdRepository.directoryFlow) { num, contacts, _ ->
+            combine(_dialedNumber, callRepository.contactsFlow, callerIdRepository.directoryFlow) { num, contacts, _ ->
                 num to contacts
             }.collect { (num, contacts) ->
                 if (num.trim().length >= 3) {
@@ -233,9 +237,10 @@ class DialerViewModel @Inject constructor(
     }
 
     fun refreshDeviceData() {
+        _rolesTick.value += 1
         dualSimHelper.refreshSimSlots()
         viewModelScope.launch {
-            _contacts.value = callRepository.loadDeviceContacts()
+            callRepository.loadDeviceContacts(forceRefresh = true)
             callRepository.syncSystemCallLogs()
         }
     }

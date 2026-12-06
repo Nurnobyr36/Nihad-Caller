@@ -33,19 +33,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.CallEnd
-import androidx.compose.material.icons.filled.Contacts
-import androidx.compose.material.icons.filled.Dialpad
-import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.outlined.Contacts
-import androidx.compose.material.icons.outlined.Dialpad
-import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Settings
+import com.example.ui.theme.AppIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,12 +53,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -105,9 +103,9 @@ private data class TopTab(
 )
 
 private val topTabs = listOf(
-    TopTab("Dialer", DialerRoute, Icons.Filled.Dialpad, Icons.Outlined.Dialpad, "nav_dialer"),
-    TopTab("Contacts", ContactsRoute, Icons.Filled.Contacts, Icons.Outlined.Contacts, "nav_contacts"),
-    TopTab("Messages", MessagesRoute, Icons.Filled.Forum, Icons.Outlined.Forum, "nav_messages"),
+    TopTab("Dialer", DialerRoute, AppIcons.Dialpad, AppIcons.Dialpad, "nav_dialer"),
+    TopTab("Contacts", ContactsRoute, AppIcons.Contacts, AppIcons.Contacts, "nav_contacts"),
+    TopTab("Messages", MessagesRoute, AppIcons.Forum, AppIcons.Forum, "nav_messages"),
     TopTab("Vault", VaultRoute, Icons.Filled.Lock, Icons.Outlined.Lock, "nav_vault"),
     TopTab("SIP & Set", SettingsRoute, Icons.Filled.Settings, Icons.Outlined.Settings, "nav_settings")
 )
@@ -128,28 +126,39 @@ fun NihadCallerRoot(
     val showTopChrome = currentDest?.hasRoute<ChatThreadRoute>() != true
 
     val dialerVm: DialerViewModel = hiltViewModel()
-    val contactsVm: ContactsViewModel = hiltViewModel()
-    val messagesVm: MessagesViewModel = hiltViewModel()
     val settingsVm: SettingsViewModel = hiltViewModel()
     val settingsState by settingsVm.uiState.collectAsStateWithLifecycle()
+    var syncTick by remember { mutableIntStateOf(0) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
         dialerVm.refreshDeviceData()
-        contactsVm.loadContacts()
-        messagesVm.syncMessages()
+        syncTick++
     }
 
     val roleLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {
         dialerVm.refreshDeviceData()
-        messagesVm.syncMessages()
         settingsVm.refreshRoles()
+        syncTick++
     }
 
     val launchContext = androidx.compose.ui.platform.LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                dialerVm.refreshDeviceData()
+                settingsVm.refreshRoles()
+                syncTick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(Unit) {
         // Only request non-restricted core permissions at launch.
@@ -284,12 +293,12 @@ fun NihadCallerRoot(
                 AnimatedVisibility(visible = activeCall != null) {
                     activeCall?.let { call ->
                         val timerLabel = when (call.stage) {
-                            com.example.domain.model.ActiveCallStage.DIALING -> "Calling..."
-                            com.example.domain.model.ActiveCallStage.RINGING_INCOMING -> "Incoming Call..."
-                            com.example.domain.model.ActiveCallStage.HOLDING -> "On Hold · %02d:%02d".format(call.elapsedSeconds / 60, call.elapsedSeconds % 60)
+                            com.example.domain.model.ActiveCallStage.DIALING -> strings.callingStatus
+                            com.example.domain.model.ActiveCallStage.RINGING_INCOMING -> strings.incomingCallStatus
+                            com.example.domain.model.ActiveCallStage.HOLDING -> "${strings.onHoldStatus} · %02d:%02d".format(call.elapsedSeconds / 60, call.elapsedSeconds % 60)
                             com.example.domain.model.ActiveCallStage.ACTIVE -> "%02d:%02d".format(call.elapsedSeconds / 60, call.elapsedSeconds % 60)
                             com.example.domain.model.ActiveCallStage.ENDED,
-                            com.example.domain.model.ActiveCallStage.IDLE -> "Connecting..."
+                            com.example.domain.model.ActiveCallStage.IDLE -> strings.connectingStatus
                         }
                         Surface(
                             color = com.example.ui.theme.EmeraldRegistered.copy(alpha = 0.22f),
@@ -366,7 +375,7 @@ fun NihadCallerRoot(
                                         modifier = Modifier.size(36.dp).testTag("banner_call_mute_btn")
                                     ) {
                                         Icon(
-                                            if (call.isMuted) Icons.Default.MicOff else Icons.Default.Mic,
+                                            if (call.isMuted) AppIcons.MicOff else AppIcons.Mic,
                                             contentDescription = "Mute",
                                             tint = if (call.isMuted) com.example.ui.theme.AmberSim2 else MaterialTheme.colorScheme.onSurface
                                         )
@@ -376,7 +385,7 @@ fun NihadCallerRoot(
                                         modifier = Modifier.size(36.dp).testTag("banner_call_hangup_btn")
                                     ) {
                                         Icon(
-                                            Icons.Default.CallEnd,
+                                            AppIcons.CallEnd,
                                             contentDescription = "End Call",
                                             tint = com.example.ui.theme.CrimsonRecord
                                         )
@@ -391,10 +400,10 @@ fun NihadCallerRoot(
                     NavHost(
                     navController = navController,
                     startDestination = DialerRoute,
-                    enterTransition = { fadeIn(animationSpec = tween(220)) },
-                    exitTransition = { fadeOut(animationSpec = tween(180)) },
-                    popEnterTransition = { fadeIn(animationSpec = tween(220)) },
-                    popExitTransition = { fadeOut(animationSpec = tween(180)) }
+                    enterTransition = { fadeIn(animationSpec = tween(120)) },
+                    exitTransition = { fadeOut(animationSpec = tween(100)) },
+                    popEnterTransition = { fadeIn(animationSpec = tween(120)) },
+                    popExitTransition = { fadeOut(animationSpec = tween(100)) }
                 ) {
                     composable<DialerRoute> {
                         DialerScreen(
@@ -405,38 +414,36 @@ fun NihadCallerRoot(
                     }
                     composable<ContactsRoute> {
                         ContactsScreen(
-                            onOpenChat = { addr -> navController.navigate(ChatThreadRoute(addr)) },
-                            viewModel = contactsVm
+                            onOpenChat = { addr -> navController.navigate(ChatThreadRoute(addr)) }
                         )
                     }
                     composable<MessagesRoute> {
                         MessagesScreen(
                             onOpenThread = { addr -> navController.navigate(ChatThreadRoute(addr)) },
                             onRequestDefaultSms = requestRole,
-                            viewModel = messagesVm
+                            refreshTrigger = syncTick
                         )
                     }
                     composable<ChatThreadRoute>(
                         enterTransition = {
                             slideIntoContainer(
                                 AnimatedContentTransitionScope.SlideDirection.Start,
-                                tween(260)
-                            ) + fadeIn(tween(200))
+                                tween(150)
+                            ) + fadeIn(tween(120))
                         },
-                        exitTransition = { fadeOut(tween(180)) },
-                        popEnterTransition = { fadeIn(tween(200)) },
+                        exitTransition = { fadeOut(tween(100)) },
+                        popEnterTransition = { fadeIn(tween(120)) },
                         popExitTransition = {
                             slideOutOfContainer(
                                 AnimatedContentTransitionScope.SlideDirection.End,
-                                tween(240)
-                            ) + fadeOut(tween(180))
+                                tween(140)
+                            ) + fadeOut(tween(100))
                         }
                     ) { entry ->
                         val route = entry.toRoute<ChatThreadRoute>()
                         ChatThreadScreen(
                             address = route.address,
-                            onBack = { navController.popBackStack() },
-                            viewModel = messagesVm
+                            onBack = { navController.popBackStack() }
                         )
                     }
                     composable<VaultRoute> {

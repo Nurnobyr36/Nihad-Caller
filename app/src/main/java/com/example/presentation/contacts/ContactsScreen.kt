@@ -27,17 +27,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Message
-import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Star
+import com.example.ui.theme.AppIcons
+import com.example.ui.theme.appStrings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -83,6 +80,7 @@ fun ContactsScreen(
     viewModel: ContactsViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val strings = appStrings()
     val context = LocalContext.current
     var showBlocklistDialog by remember { mutableStateOf(false) }
     var showAddCallerIdDialog by remember { mutableStateOf(false) }
@@ -104,7 +102,7 @@ fun ContactsScreen(
             OutlinedTextField(
                 value = state.query,
                 onValueChange = { viewModel.setQuery(it) },
-                placeholder = { Text("Truecaller Lookup or Search Contacts...") },
+                placeholder = { Text(strings.searchContactsHint) },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
@@ -116,7 +114,7 @@ fun ContactsScreen(
                 onClick = { showAddNewContactDialog = true },
                 modifier = Modifier.testTag("add_new_contact_btn")
             ) {
-                Icon(Icons.Default.PersonAdd, contentDescription = "Add Contact", tint = TealPulse)
+                Icon(AppIcons.PersonAdd, contentDescription = "Add Contact", tint = TealPulse)
             }
             IconButton(
                 onClick = { viewModel.loadContacts() },
@@ -129,7 +127,7 @@ fun ContactsScreen(
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                 modifier = Modifier.testTag("open_blocklist_btn")
             ) {
-                Icon(Icons.Default.Block, contentDescription = "Blocked numbers", modifier = Modifier.size(16.dp))
+                Icon(AppIcons.Block, contentDescription = "Blocked numbers", modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
                 Text("${state.blockedNumbers.size}")
             }
@@ -151,15 +149,15 @@ fun ContactsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Truecaller ID & Spam Shield",
+                            text = strings.callerIdShieldTitle,
                             style = MaterialTheme.typography.titleMedium,
                             color = TealPulse
                         )
                         Text(
                             text = if (state.autoBlockSpamEnabled) {
-                                "Auto-blocking high-risk spam (${state.callerIdDirectory.size} IDs in directory)"
+                                "Auto-block · ${state.callerIdDirectory.size} IDs"
                             } else {
-                                "Live Caller ID active (${state.callerIdDirectory.size} IDs in directory)"
+                                "Active · ${state.callerIdDirectory.size} IDs"
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -169,7 +167,7 @@ fun ContactsScreen(
                         onClick = { showAddCallerIdDialog = true },
                         modifier = Modifier.testTag("add_caller_id_tag_btn")
                     ) {
-                        Text("+ Tag ID / Spam", color = TealPulse, fontWeight = FontWeight.Bold)
+                        Text(strings.tagIdBtn, color = TealPulse, fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -272,7 +270,7 @@ fun ContactsScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Star, contentDescription = null, tint = AmberSim2, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Favorites", style = MaterialTheme.typography.labelLarge, color = AmberSim2)
+                Text(strings.favoritesLabel, style = MaterialTheme.typography.labelLarge, color = AmberSim2)
             }
             Spacer(Modifier.height(6.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -301,7 +299,7 @@ fun ContactsScreen(
 
         if (state.speedDials.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))
-            Text("Speed Dial (Long-press keypad)", style = MaterialTheme.typography.labelLarge)
+            Text(strings.speedDialLabel, style = MaterialTheme.typography.labelLarge)
             Spacer(Modifier.height(6.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(state.speedDials, key = { it.digit }) { sd ->
@@ -335,12 +333,11 @@ fun ContactsScreen(
             ) {
                 Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(48.dp), tint = TealPulse)
                 Spacer(Modifier.height(8.dp))
-                Text("No contacts loaded", style = MaterialTheme.typography.titleMedium)
-                Text("Grant Contacts permission, add a contact, or refresh", style = MaterialTheme.typography.bodyMedium)
+                Text(strings.noContactsYet, style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { showAddNewContactDialog = true }) { Text("+ Add Contact") }
-                    OutlinedButton(onClick = { viewModel.loadContacts() }) { Text("Refresh Contacts") }
+                    OutlinedButton(onClick = { showAddNewContactDialog = true }) { Text(strings.addContactBtn) }
+                    OutlinedButton(onClick = { viewModel.loadContacts() }) { Text(strings.refreshBtn) }
                 }
             }
         } else {
@@ -374,7 +371,6 @@ fun ContactsScreen(
                     )
                     SwipeToDismissBox(
                         state = swipeState,
-                        modifier = Modifier.animateItem(),
                         backgroundContent = {
                             val isCall = swipeState.dismissDirection == SwipeToDismissBoxValue.StartToEnd
                             val isMsg = swipeState.dismissDirection == SwipeToDismissBoxValue.EndToStart
@@ -397,9 +393,9 @@ fun ContactsScreen(
                                     Spacer(Modifier.width(6.dp))
                                     Text("Call", color = EmeraldRegistered, fontWeight = FontWeight.Bold)
                                 } else if (isMsg) {
-                                    Text("SMS", color = CobaltSignal, fontWeight = FontWeight.Bold)
+                                    Text(strings.smsAction, color = CobaltSignal, fontWeight = FontWeight.Bold)
                                     Spacer(Modifier.width(6.dp))
-                                    Icon(Icons.AutoMirrored.Filled.Message, contentDescription = null, tint = CobaltSignal)
+                                    Icon(AppIcons.Message, contentDescription = null, tint = CobaltSignal)
                                 }
                             }
                         }
@@ -445,10 +441,10 @@ fun ContactsScreen(
                             }
                             if (primaryNum.isNotBlank()) {
                                 IconButton(onClick = { speedDialTarget = contact }) {
-                                    Icon(Icons.Default.Speed, contentDescription = "Assign speed dial")
+                                    Icon(AppIcons.Speed, contentDescription = "Assign speed dial")
                                 }
                                 IconButton(onClick = { onOpenChat(primaryNum) }) {
-                                    Icon(Icons.AutoMirrored.Filled.Message, contentDescription = "Message", tint = CobaltSignal)
+                                    Icon(AppIcons.Message, contentDescription = "Message", tint = CobaltSignal)
                                 }
                                 Box {
                                     IconButton(onClick = {
@@ -500,8 +496,8 @@ fun ContactsScreen(
                                             }
                                         )
                                         DropdownMenuItem(
-                                            leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null, tint = TealPulse) },
-                                            text = { Text("Copy Number", fontWeight = FontWeight.SemiBold) },
+                                            leadingIcon = { Icon(AppIcons.ContentCopy, contentDescription = null, tint = TealPulse) },
+                                            text = { Text(strings.copyNumber, fontWeight = FontWeight.SemiBold) },
                                             onClick = {
                                                 showRoutePicker = false
                                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager

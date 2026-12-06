@@ -65,7 +65,8 @@ class NihadCallScreeningService : CallScreeningService() {
                 )
             } else null
 
-            val explicitlyBlocked = normalized.isNotEmpty() && blockedNumberDao.isBlocked(normalized)
+            val explicitlyBlocked = normalized.isNotEmpty() &&
+                blockedNumberDao.isBlockedAny(com.example.data.repository.MessagingRepository.addressVariants(rawNumber))
             val spamBlocked = settings.autoBlockSpamEnabled && profile?.isSpam == true && profile.spamScore >= 80
             val unknownBlocked = settings.blockUnknownPrivateCalls && isPrivateOrUnknown
             val shouldBlock = explicitlyBlocked || spamBlocked || prefixMatched || unknownBlocked

@@ -128,11 +128,6 @@ fun SmartToolsDialog(
 
                 when (activeTab) {
                     0 -> {
-                        Text(
-                            "One-tap Bangladesh Operator USSD & Emergency Dial:",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -157,11 +152,6 @@ fun SmartToolsDialog(
                     }
 
                     1 -> {
-                        Text(
-                            "Schedule a realistic incoming call with ringtone, flash & voice announcer:",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                         OutlinedTextField(
                             value = fakeName,
                             onValueChange = { fakeName = it },
@@ -198,11 +188,6 @@ fun SmartToolsDialog(
                     }
 
                     2 -> {
-                        Text(
-                            "Save a Sticky Note (pops up during calls) or set a Callback Reminder notification:",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                         OutlinedTextField(
                             value = reminderNumber,
                             onValueChange = { reminderNumber = it },

@@ -213,6 +213,7 @@ class SettingsViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
+            kotlinx.coroutines.delay(3500L)
             val s = appPreferences.settingsFlow.first()
             if (s.autoCheckUpdatesOnLaunch && s.remoteUpdateUrl.startsWith("https://")) {
                 updaterManager.checkRemoteJsonUpdate(s.remoteUpdateUrl, silentIfError = true)

@@ -1,13 +1,10 @@
 package com.example.service.sms
 
-import android.app.NotificationManager
 import android.content.BroadcastReceiver
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.provider.Telephony
-import androidx.core.app.NotificationCompat
-import com.example.NihadCallerApp
-import com.example.R
 import com.example.data.local.dao.MessageDao
 import com.example.data.local.entity.MessageEntity
 import com.example.domain.model.MessageChannel
@@ -36,18 +33,35 @@ class SmsDeliverReceiver : BroadcastReceiver() {
         val subId = intent.getIntExtra("subscription", -1)
         val channel = if (dualSimHelper.isSlotTwo(subId)) MessageChannel.SMS_SIM_2 else MessageChannel.SMS_SIM_1
         val otp = SipEngineManager.extractOtp(body)
+        val now = System.currentTimeMillis()
 
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
+                val resolvedName = MessageNotificationHelper.resolveContactName(context, sender)
+                if (dualSimHelper.isDefaultSmsApp()) {
+                    runCatching {
+                        val values = ContentValues().apply {
+                            put(Telephony.Sms.ADDRESS, sender)
+                            put(Telephony.Sms.BODY, body)
+                            put(Telephony.Sms.DATE, now)
+                            put(Telephony.Sms.READ, 0)
+                            put(Telephony.Sms.SEEN, 0)
+                            if (subId > 0) {
+                                put(Telephony.Sms.SUBSCRIPTION_ID, subId)
+                            }
+                        }
+                        context.contentResolver.insert(Telephony.Sms.Inbox.CONTENT_URI, values)
+                    }
+                }
                 messageDao.insertMessage(
                     MessageEntity(
                         threadAddress = sender,
-                        contactName = null,
+                        contactName = resolvedName,
                         body = body,
                         isOutgoing = false,
                         channel = channel,
-                        timestampMillis = System.currentTimeMillis(),
+                        timestampMillis = now,
                         deliveryStatus = MessageDeliveryStatus.RECEIVED,
                         isRead = false,
                         extractedOtp = otp
@@ -58,7 +72,8 @@ class SmsDeliverReceiver : BroadcastReceiver() {
                     sender = sender,
                     body = body,
                     channel = channel,
-                    otp = otp
+                    otp = otp,
+                    preResolvedContactName = resolvedName
                 )
             } finally {
                 pendingResult.finish()

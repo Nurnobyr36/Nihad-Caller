@@ -33,18 +33,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.EditNote
-import androidx.compose.material.icons.filled.FiberManualRecord
-import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.LockOpen
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.Stop
+import com.example.ui.theme.AppIcons
+import com.example.ui.theme.appStrings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -98,6 +92,7 @@ fun VaultScreen(
     viewModel: VaultViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val strings = appStrings()
     val context = LocalContext.current
     var editingRec by remember { mutableStateOf<VaultRecording?>(null) }
 
@@ -148,10 +143,10 @@ fun VaultScreen(
                         .clip(CircleShape)
                         .background(TealPulse.copy(alpha = 0.16f))
                 ) {
-                    Icon(Icons.Default.Shield, contentDescription = null, tint = TealPulse, modifier = Modifier.size(20.dp))
+                    Icon(AppIcons.Shield, contentDescription = null, tint = TealPulse, modifier = Modifier.size(20.dp))
                 }
                 Spacer(Modifier.width(10.dp))
-                Text("Encrypted Vault", style = MaterialTheme.typography.titleLarge)
+                Text(strings.encryptedVaultTitle, style = MaterialTheme.typography.titleLarge)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
@@ -172,14 +167,14 @@ fun VaultScreen(
                     modifier = Modifier.testTag("vault_voice_record_btn")
                 ) {
                     Icon(
-                        imageVector = if (state.isRecordingMemo) Icons.Default.Stop else Icons.Default.Mic,
+                        imageVector = if (state.isRecordingMemo) AppIcons.Stop else AppIcons.Mic,
                         contentDescription = "Record Voice",
                         tint = if (state.isRecordingMemo) Color.White else Color.Black,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(Modifier.width(5.dp))
                     Text(
-                        text = if (state.isRecordingMemo) "Stop" else "Record",
+                        text = if (state.isRecordingMemo) strings.stopVoiceBtn else strings.recordVoiceBtn,
                         color = if (state.isRecordingMemo) Color.White else Color.Black,
                         fontWeight = FontWeight.Bold
                     )
@@ -209,7 +204,7 @@ fun VaultScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        Icons.Default.FiberManualRecord,
+                        AppIcons.FiberManualRecord,
                         contentDescription = null,
                         tint = CrimsonRecord,
                         modifier = Modifier.size(14.dp)
@@ -269,7 +264,7 @@ fun VaultScreen(
         OutlinedTextField(
             value = state.searchQuery,
             onValueChange = { viewModel.setSearchQuery(it) },
-            placeholder = { Text("Search number, tag, or notes...") },
+            placeholder = { Text(strings.searchVaultHint) },
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
             singleLine = true,
             shape = RoundedCornerShape(18.dp),
@@ -299,14 +294,9 @@ fun VaultScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                Icon(Icons.Default.LockOpen, contentDescription = null, modifier = Modifier.size(48.dp), tint = TealPulse)
+                Icon(AppIcons.LockOpen, contentDescription = null, modifier = Modifier.size(48.dp), tint = TealPulse)
                 Spacer(Modifier.height(8.dp))
-                Text("Vault is empty", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "Tap Record above or record calls during SIM/SIP calls",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Text(strings.vaultEmpty, style = MaterialTheme.typography.titleMedium)
             }
         } else {
             LazyColumn(
@@ -326,8 +316,7 @@ fun VaultScreen(
                         onSeek = { viewModel.seekTo(it) },
                         onEditNotes = { editingRec = rec },
                         onShare = { viewModel.shareRecording(context, rec) },
-                        onDelete = { viewModel.deleteRecording(rec) },
-                        modifier = Modifier.animateItem()
+                        onDelete = { viewModel.deleteRecording(rec) }
                     )
                 }
             }
@@ -399,13 +388,14 @@ private fun VaultLockGate(
 
         Spacer(Modifier.height(18.dp))
 
+        val lockStrings = appStrings()
         Text(
-            text = if (hasPinConfigured) "Unlock Recordings Vault" else "Create Vault Security PIN",
+            text = if (hasPinConfigured) lockStrings.unlockVaultTitle else lockStrings.setVaultPinTitle,
             style = MaterialTheme.typography.headlineMedium
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "AES-256-GCM encrypted calls & voice notes",
+            text = "AES-256 Encrypted",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -415,7 +405,7 @@ private fun VaultLockGate(
         OutlinedTextField(
             value = pin,
             onValueChange = { if (it.length <= 8) pin = it },
-            label = { Text(if (hasPinConfigured) "Enter Vault PIN" else "Set 4–8 digit PIN") },
+            label = { Text(if (hasPinConfigured) lockStrings.enterPinLabel else lockStrings.setPinLabel) },
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
             isError = pinError != null,
@@ -434,7 +424,7 @@ private fun VaultLockGate(
             shape = CircleShape,
             modifier = Modifier.fillMaxWidth().height(52.dp).testTag("vault_pin_submit_btn")
         ) {
-            Text(if (hasPinConfigured) "Unlock Vault" else "Save PIN & Unlock")
+            Text(if (hasPinConfigured) lockStrings.unlockVaultTitle else lockStrings.savePinUnlockBtn)
         }
 
         if (hasPinConfigured && biometricEnabled) {
@@ -444,9 +434,9 @@ private fun VaultLockGate(
                 shape = CircleShape,
                 modifier = Modifier.fillMaxWidth().height(52.dp).testTag("vault_biometric_btn")
             ) {
-                Icon(Icons.Default.Fingerprint, contentDescription = "Biometric unlock")
+                Icon(AppIcons.Fingerprint, contentDescription = "Biometric unlock")
                 Spacer(Modifier.width(8.dp))
-                Text("Unlock with Biometrics")
+                Text(lockStrings.unlockBiometricBtn)
             }
         }
     }
@@ -495,7 +485,7 @@ private fun VaultRecordingCard(
                         .testTag("vault_play_btn_${recording.id}")
                 ) {
                     Icon(
-                        imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        imageVector = if (isPlaying) AppIcons.Pause else Icons.Default.PlayArrow,
                         contentDescription = if (isPlaying) "Pause" else "Play",
                         tint = TealPulse
                     )
@@ -586,7 +576,7 @@ private fun VaultRecordingCard(
                 horizontalArrangement = Arrangement.End
             ) {
                 IconButton(onClick = onEditNotes) {
-                    Icon(Icons.Default.EditNote, contentDescription = "Edit notes & tags")
+                    Icon(AppIcons.EditNote, contentDescription = "Edit notes & tags")
                 }
                 IconButton(onClick = onShare) {
                     Icon(Icons.Default.Share, contentDescription = "Share recording")

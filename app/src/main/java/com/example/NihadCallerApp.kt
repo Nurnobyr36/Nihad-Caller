@@ -11,6 +11,10 @@ import androidx.work.Configuration
 import com.example.service.sip.SipEngineManager
 import com.example.service.telecom.DualSimHelper
 import dagger.hilt.android.HiltAndroidApp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltAndroidApp
@@ -20,6 +24,8 @@ class NihadCallerApp : Application(), Configuration.Provider {
     @Inject lateinit var sipEngineManager: SipEngineManager
     @Inject lateinit var dualSimHelper: DualSimHelper
 
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
             .setWorkerFactory(workerFactory)
@@ -28,9 +34,11 @@ class NihadCallerApp : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannels()
-        dualSimHelper.registerSelfManagedSipPhoneAccount()
-        dualSimHelper.refreshSimSlots()
-        sipEngineManager.initializeAndRegisterAll(allowForegroundService = false)
+        appScope.launch {
+            dualSimHelper.registerSelfManagedSipPhoneAccount()
+            dualSimHelper.refreshSimSlots()
+            sipEngineManager.initializeAndRegisterAll(allowForegroundService = false)
+        }
     }
 
     private fun createNotificationChannels() {
@@ -79,6 +87,7 @@ class NihadCallerApp : Application(), Configuration.Provider {
             NotificationManager.IMPORTANCE_LOW
         )
 
+        runCatching { mgr.deleteNotificationChannel(LEGACY_CHANNEL_MESSAGES) }
         mgr.createNotificationChannels(
             listOf(callsChannel, ongoingCallChannel, sipChannel, msgChannel, backupChannel)
         )
@@ -88,7 +97,8 @@ class NihadCallerApp : Application(), Configuration.Provider {
         const val CHANNEL_CALLS = "nihad_calls"
         const val CHANNEL_ONGOING_CALL = "nihad_ongoing_call"
         const val CHANNEL_SIP = "nihad_sip"
-        const val CHANNEL_MESSAGES = "nihad_messages"
+        private const val LEGACY_CHANNEL_MESSAGES = "nihad_messages"
+        const val CHANNEL_MESSAGES = "nihad_messages_v2"
         const val CHANNEL_BACKUP = "nihad_backup"
     }
 }
